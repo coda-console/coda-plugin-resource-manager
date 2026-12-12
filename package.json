@@ -8,7 +8,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/coda-console/resource-manager.git"
+    "url": "git+https://github.com/coda-console/coda-plugin-resource-manager.git"
   },
   "publishConfig": { "access": "public" },
   "files": ["main.mjs", "lib", "view"],

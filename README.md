@@ -39,7 +39,7 @@ Coda 插件：会话旁的文件浏览器。浏览这个会话的工作目录，
 
 在 Coda 的「设置 › 插件 › 商店」里找到「资源管理器」安装；也可以用「从 npm 添加…」填 `@coda-console/resource-manager`。
 
-也可以在「设置 › 插件 › 从仓库添加…」里填 `coda-console/resource-manager`，版本留空即跟随默认分支。
+也可以在「设置 › 插件 › 从仓库添加…」里填 `coda-console/coda-plugin-resource-manager`，版本留空即跟随默认分支。
 
 装好后，在会话侧栏的标签里打开「资源管理器」。
 
@@ -86,13 +86,13 @@ npx --yes github:coda-console/coda-plugins#<提交> . --manifest
 1. 改 `package.json` 的 `version`，合并到 `main`。
 2. 运行 `gh workflow run publish.yml --ref main`。工作流先看这个版本是不是已在 npm 上，已有就跳过。
 
-工作流用 npm 可信发布，不需要令牌：npm 上 `@coda-console/resource-manager` 的可信发布对应 `coda-console/resource-manager` 的 `.github/workflows/publish.yml`。只有手动运行才会发布，合并到 `main` 不会自动发布。
+工作流用 npm 可信发布，不需要令牌：npm 上 `@coda-console/resource-manager` 的可信发布对应 `coda-console/coda-plugin-resource-manager` 的 `.github/workflows/publish.yml`。只有手动运行才会发布，合并到 `main` 不会自动发布。
 
 仓库迁移后（包已经存在，但可信发布还连着旧仓库），第一次发版前要先到 npm 上把 `@coda-console/resource-manager` 的可信发布改连到新仓库（填法同下），否则工作流的发布步骤会认证失败。
 
 发布后 npm 可能要约 10 分钟才公开，工作流最多等 15 分钟确认。超时会显示失败，但摘要写着「发布已接受，公开确认超时，不要重发」：包已经发出，不要重跑工作流，先到 npm 上查这个版本。
 
-首次发布要先有包，可信发布才能配置：在本机 `npm login` 后手动运行 `npm publish --access public`，再到 npm 上 `@coda-console/resource-manager` 的设置里配置可信发布，按表单分别填：Organization or user 填 `coda-console`，Repository 填 `resource-manager`，Workflow filename 填 `publish.yml`，并勾选允许 `npm publish`（Allow npm publish）。新配置默认只允许 `npm stage publish`，不勾选的话工作流的发布步骤会被拒绝。之后就按上面的步骤走。
+首次发布要先有包，可信发布才能配置：在本机 `npm login` 后手动运行 `npm publish --access public`，再到 npm 上 `@coda-console/resource-manager` 的设置里配置可信发布，按表单分别填：Organization or user 填 `coda-console`，Repository 填 `coda-plugin-resource-manager`，Workflow filename 填 `publish.yml`，并勾选允许 `npm publish`（Allow npm publish）。新配置默认只允许 `npm stage publish`，不勾选的话工作流的发布步骤会被拒绝。之后就按上面的步骤走。
 
 ## 许可
 
