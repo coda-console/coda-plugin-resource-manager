@@ -89,7 +89,7 @@ export const OpenCategory = Object.freeze({
   HTML: 'html',
   DOCUMENT: 'document', // PDF / Office / iWork
   IMAGE: 'image',
-  SVG: 'svg', // 单独一类：给 SVG 换打开方式不影响别的图片，反过来也一样
+  SVG: 'svg', // 单独一类：给 SVG 换打开方式不影响别的图片；没单独选过时跟着给图片选过的走
   AUDIO: 'audio',
   VIDEO: 'video',
   MODEL: 'model',

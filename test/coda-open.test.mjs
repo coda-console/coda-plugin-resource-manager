@@ -148,7 +148,7 @@ test('初始默认逐类：图片（SVG 除外）和 PDF、Office、iWork 交给
   assert.deepEqual(host.state.at(-1)?.openWith, {}, '默认值不写进保存状态，只有用户切过才记');
 });
 
-test('SVG 单独记：给 SVG 换方式不影响别的图片，反过来也一样', async t => {
+test('SVG 单独记：给 SVG 换方式不影响别的图片，单独选过的 SVG 也不随图片变', async t => {
   const roots = { '/A': { 'a.png': { text: 'png' }, 'v.svg': { text: '<svg/>' } } };
   const first = await open(t, { roots, state: savedInline('image') });
   first.host.session('s1');
@@ -169,6 +169,24 @@ test('SVG 单独记：给 SVG 换方式不影响别的图片，反过来也一�
   assert.deepEqual(second.host.state.at(-1)?.openWith, { image: 'inline', svg: 'coda' });
   await dbl(second.page, 'v.svg');
   assert.deepEqual(second.host.opened, inA('v.svg'), 'SVG 仍照它自己记的走 Coda');
+});
+
+test('SVG 没单独选过时跟着给图片选过的走：旧状态只记了 image 的照旧，不搬数据', async t => {
+  const roots = { '/A': { 'a.png': { text: 'png' }, 'v.svg': { text: '<svg/>' } } };
+  const { page, host, tick } = await open(t, { roots, state: savedCoda('image') });
+  host.session('s1');
+  await flush();
+  assert.deepEqual(ways(page, 'v.svg'), BY_CODA);
+  await dbl(page, 'v.svg');
+  assert.deepEqual(host.opened, inA('v.svg'));
+  tick(300);
+  assert.deepEqual(host.state.at(-1)?.openWith, { image: 'coda' }, '读状态时不把 image 复制成 svg');
+
+  await pickWay(page, 'v.svg', '资源管理器');
+  tick(300);
+  assert.deepEqual(host.state.at(-1)?.openWith, { image: 'coda', svg: 'inline' });
+  assert.deepEqual(ways(page, 'a.png'), BY_CODA);
+  assert.deepEqual(ways(page, 'v.svg'), BY_INLINE);
 });
 
 test('记过的照用：记了页内的图片在页内，记了 Coda 的 SVG、音频、代码交给 Coda', async t => {

@@ -207,10 +207,14 @@ function openInline(path, { select = true } = {}) {
   note({ kind: 'push', from: mode(), to: 'preview' });
   model.openFile(path, { select });
 }
-// 按类别读取当前默认打开方式：用户切过的按记下的；没切过的，图片（SVG 单独一类，不在内）和 PDF、Office、iWork 交给 Coda，其余走资源管理器页内预览。
+// 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的，图片（SVG 除外）和 PDF、Office、iWork 交给 Coda，其余走资源管理器页内预览。
 const CODA_BY_DEFAULT = new Set([OpenCategory.IMAGE, OpenCategory.DOCUMENT]);
 const defaultOpenWith = path => (CODA_BY_DEFAULT.has(openCategoryOf(path)) ? OpenWith.CODA : OpenWith.INLINE);
-const openModeOf = path => (persisted.openWith[openCategoryOf(path)] ?? defaultOpenWith(path)) === OpenWith.CODA ? OpenWith.CODA : OpenWith.INLINE;
+const openModeOf = path => {
+  const category = openCategoryOf(path);
+  const saved = persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);
+  return saved ?? defaultOpenWith(path);
+};
 const canOpenExternal = path => typeof coda.open === 'function' && model.ready && Boolean(model.root?.path) && canOpenInCoda(path);
 // 点一下会用的方式：白板永远进 Artifacts，别的按类别。
 const wayOf = path => (isBoard(path) ? ARTIFACTS : openModeOf(path));
