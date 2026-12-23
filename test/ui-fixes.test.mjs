@@ -26,7 +26,7 @@ test('Mac 侧栏：文档类被切成页内后，「二进制文件，不预览�
 
   await open('blob.dat');
   assert.match(ctx.page.preview.textContent, /二进制文件，不预览。/);
-  assert.equal(codaButtons(ctx.page).length, 0, 'Coda 不接的类型（流式服务不供应）没有按钮');
+  assert.equal(codaButtons(ctx.page).length, 0, 'Coda 不接的类型没有按钮');
   ctx.page.preview.find(node => node.getAttribute('aria-label') === '返回')[0].dispatch('click');
   await flush();
 
@@ -37,7 +37,7 @@ test('Mac 侧栏：文档类被切成页内后，「二进制文件，不预览�
   assert.equal(button.className, 'link', '复用已有的 button.link');
   button.dispatch('click');
   await flush();
-  assert.deepEqual(ctx.host.calls.open, ['coda-view://service/media/tok/report.pdf'], '和行菜单的同名项一样：经流式服务交给 coda.open');
+  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf'], '和行菜单的同名项一样：把文件地址交给 coda.open');
 });
 
 test('iPhone：不预览的提示里同样有「在 Coda 中打开」', async t => {
@@ -49,10 +49,10 @@ test('iPhone：不预览的提示里同样有「在 Coda 中打开」', async t 
   assert.ok(button);
   button.dispatch('click');
   await flush();
-  assert.deepEqual(ctx.host.calls.open, ['coda-view://service/media/tok/report.pdf']);
+  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf']);
 });
 
-test('Mac 独立窗口：不预览的提示里有按钮，点了取口令后交给 coda.open；不能交给 Coda 的类型没有按钮', async t => {
+test('Mac 独立窗口：不预览的提示里有按钮，点了取地址后交给 coda.open；不能交给 Coda 的类型没有按钮', async t => {
   const opened = [];
   const ctx = await start(t, { path: 'report.pdf', files: { 'report.pdf': { kind: 'binary', text: '%PDF' }, 'blob.dat': { kind: 'binary', text: 'BIN' } }, coda: { open: url => { opened.push(url); return Promise.resolve(); } } });
   const [button] = codaButtons(ctx.page);
@@ -60,7 +60,7 @@ test('Mac 独立窗口：不预览的提示里有按钮，点了取口令后交�
   assert.equal(button.className, 'link');
   button.dispatch('click');
   await flush();
-  assert.deepEqual(opened, ['coda-view://service/media/tok/report.pdf']);
+  assert.deepEqual(opened, ['file:///A/report.pdf']);
 
   const bin = await start(t, { path: 'blob.dat', files: { 'blob.dat': { kind: 'binary', text: 'BIN' } }, coda: { open: () => Promise.resolve() } });
   assert.match(bin.page.preview.textContent, /二进制文件，不预览。/);
@@ -70,10 +70,10 @@ test('Mac 独立窗口：不预览的提示里有按钮，点了取口令后交�
 // 独立窗口和资源页共用 external.mjs 的串行与作废：连点只开一次，换会话、根目录、文件时旧请求作废。
 const windowWithPdfs = async (t, opened) => {
   const ctx = await start(t, { path: 'a.pdf', files: { 'a.pdf': { kind: 'binary', text: '%PDF-a' }, 'b.pdf': { kind: 'binary', text: '%PDF-b' } }, coda: { open: url => { opened.push(url); return Promise.resolve(); } } });
-  ctx.host.holdMedia = true; // 取口令的回答由测试放行，就能在「等口令」期间做别的事
+  ctx.host.holdAddress = true; // 取地址的回答由测试放行，就能在「等地址」期间做别的事
   return ctx;
 };
-const releaseAll = async host => { while (host.heldMedia.length > 0) host.releaseMedia(host.heldMedia.shift()); await flush(); };
+const releaseAll = async host => { while (host.heldAddresses.length > 0) host.releaseAddress(host.heldAddresses.shift()); await flush(); };
 
 test('Mac 独立窗口：连点两次「在 Coda 中打开」只打开一次', async t => {
   const opened = [];
@@ -84,23 +84,23 @@ test('Mac 独立窗口：连点两次「在 Coda 中打开」只打开一次', a
   button.dispatch('click');
   await flush();
   await releaseAll(host);
-  await releaseAll(host); // 第二次点击排在第一次之后，它的口令请求在第一次作废后才发出
-  assert.deepEqual(opened, ['coda-view://service/media/tok/a.pdf']);
+  await releaseAll(host); // 第二次点击排在第一次之后，它的地址请求在第一次作废后才发出
+  assert.deepEqual(opened, ['file:///A/a.pdf']);
 });
 
-test('Mac 独立窗口：等口令期间从 a.pdf 切到 b.pdf，不会打开 a.pdf', async t => {
+test('Mac 独立窗口：等地址期间从 a.pdf 切到 b.pdf，不会打开 a.pdf', async t => {
   const opened = [];
   const { page, host } = await windowWithPdfs(t, opened);
   codaButtons(page)[0].dispatch('click');
   await flush();
-  assert.equal(host.heldMedia.length, 1);
+  assert.equal(host.heldAddresses.length, 1);
   host.events.context({ args: { session: 's1', path: 'b.pdf' } });
   await flush();
   await releaseAll(host);
   assert.deepEqual(opened, [], '旧请求作废：a.pdf 没有打开，b.pdf 也没有被误开');
 });
 
-test('Mac 独立窗口：等口令期间换会话或根目录，旧请求作废，晚到的失败也不提示', async t => {
+test('Mac 独立窗口：等地址期间换会话或根目录，旧请求作废，晚到的失败也不提示', async t => {
   for (const change of [host => host.start('/A'), host => host.start('/B')]) {
     const opened = [];
     const { page, host } = await windowWithPdfs(t, opened);
@@ -114,21 +114,30 @@ test('Mac 独立窗口：等口令期间换会话或根目录，旧请求作废�
   }
 });
 
-test('Mac 独立窗口：取口令或 coda.open 失败时在原地提示', async t => {
+test('Mac 独立窗口：取地址或 coda.open 失败时在原地提示', async t => {
   const ctx = await start(t, { path: 'a.pdf', files: { 'a.pdf': { kind: 'binary', text: '%PDF' } }, coda: { open: () => Promise.reject(new Error('打不开了')) } });
   codaButtons(ctx.page)[0].dispatch('click');
   await flush();
   assert.match(ctx.page.hint.textContent, /打不开文件：打不开了/);
 });
 
-test('Mac 独立窗口：拿不到口令（宿主没有流式服务）时提示中文原因，不调 coda.open', async t => {
+test('Mac 独立窗口：取不到地址时提示模块给的原因，不调 coda.open', async t => {
   const opened = [];
   const ctx = await start(t, { path: 'a.pdf', files: { 'a.pdf': { kind: 'binary', text: '%PDF' } }, coda: { open: url => { opened.push(url); return Promise.resolve(); } } });
-  ctx.host.service = false; // media 回答的 token 是 null
+  delete ctx.host.files['a.pdf']; // 显示之后文件没了
   codaButtons(ctx.page)[0].dispatch('click');
   await flush();
-  assert.equal(ctx.page.hint.textContent, '打不开文件：没有可用的本机服务');
+  assert.equal(ctx.page.hint.textContent, '打不开文件：没有这个文件');
   assert.deepEqual(opened, []);
+});
+
+test('Mac 独立窗口：宿主没有流式服务也照样能交给 Coda（地址不经服务）', async t => {
+  const opened = [];
+  const ctx = await start(t, { path: 'a.pdf', files: { 'a.pdf': { kind: 'binary', text: '%PDF' } }, coda: { open: url => { opened.push(url); return Promise.resolve(); } } });
+  ctx.host.service = false;
+  codaButtons(ctx.page)[0].dispatch('click');
+  await flush();
+  assert.deepEqual(opened, ['file:///A/a.pdf']);
 });
 
 // ---- 预览关闭后，它发起的「在 Coda 中打开」作废：之后失败也不能把预览弹回来 ----

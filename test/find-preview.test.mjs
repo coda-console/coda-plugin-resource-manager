@@ -337,9 +337,12 @@ test('不支持 Highlight API 时：不标颜色，计数、导航、滚动照�
 
 // ---- 侧栏（app.mjs）：入口区分、换文件、reload、stop ----
 
+// 图片默认交给 Coda；这里要看页内的图片预览，先记下「页内」。
+const savedInlineImage = { v: 1, seq: 1, hidden: false, sort: 'name', view: 'list', openWith: { image: 'inline' }, sessions: {} };
+
 async function sidebar(t, { term = 'foo' } = {}) {
   const env = installHighlights(t);
-  const ctx = await startSearch(t, { listing: { '': ['a.txt', 'b.txt', 'img.png'] } });
+  const ctx = await startSearch(t, { listing: { '': ['a.txt', 'b.txt', 'img.png'] }, state: savedInlineImage });
   Object.assign(ctx.host, { autoRead: true, files: { 'a.txt': TEXT, 'b.txt': 'foo foo\n', 'img.png': 'png' }, kinds: { 'img.png': 'image' } });
   const open = async name => { const row = ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes(name))[0]; row.dispatch('click'); row.dispatch('dblclick'); await flush(); };
   await open('a.txt');
@@ -403,7 +406,7 @@ test('侧栏：打开图片（没有查找）⌘F 不拦；换成别的文件时
 
 test('iPhone：预览头部 ⋯ 里有「查找」（只有显示着文本时）；点它聚焦查找条的输入框（焦点交回按钮之后由操作聚焦）；回车是下一个；收起键盘不关查找条，点「完成」才关', async t => {
   const env = installHighlights(t);
-  const ctx = await startPhone(t, { listing: { '': ['a.txt', 'img.png'] } });
+  const ctx = await startPhone(t, { listing: { '': ['a.txt', 'img.png'] }, state: savedInlineImage });
   Object.assign(ctx.host, { autoRead: true, files: { 'a.txt': TEXT, 'img.png': 'png' }, kinds: { 'img.png': 'image' } });
   const tap = async name => { ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes(name))[0].dispatch('click'); await flush(); };
   const more = () => ctx.page.preview.find(node => node.getAttribute('aria-label') === '更多')[0];

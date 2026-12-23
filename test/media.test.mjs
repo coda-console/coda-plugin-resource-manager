@@ -192,53 +192,70 @@ test('跨源：所有响应（含 304、416 和各种错误）带 Access-Control
   assert.equal((await get('a.mp3', { method: 'POST' })).res.status, 405);
 });
 
-test('打开偏好类别归类与嵌套 Markdown 相对链接：统一经流式服务供应并受工作目录校验约束', async t => {
+test('打开偏好类别归类：SVG 单独一类，别的图片归图片', () => {
   for (const ext of ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pages', 'numbers', 'key']) {
     assert.equal(openCategoryOf(`docs/file.${ext}`), OpenCategory.DOCUMENT, ext);
     assert.equal(openCategoryOf(`docs/FILE.${ext.toUpperCase()}`), OpenCategory.DOCUMENT, ext.toUpperCase());
     assert.equal(mediaOf(`docs/file.${ext}`), null, `${ext} 不当页内媒体预览`);
-    assert.ok(servedType(`docs/file.${ext}`), `${ext} 流式服务放行`);
   }
-  // rtf 归文本类：页内按纯文本显示，流式服务按 text/plain 供应（同 txt）
+  // rtf 归文本类：页内按纯文本显示
   for (const name of ['docs/file.rtf', 'docs/FILE.RTF']) {
     assert.equal(openCategoryOf(name), OpenCategory.TEXT, name);
     assert.equal(mediaOf(name), null, `${name} 不当页内媒体预览`);
-    assert.equal(servedType(name), 'text/plain; charset=utf-8', name);
   }
   for (const ext of ['md', 'markdown', 'mdx']) {
     assert.equal(openCategoryOf(`docs/file.${ext}`), OpenCategory.MARKDOWN, ext);
     assert.equal(openCategoryOf(`docs/FILE.${ext.toUpperCase()}`), OpenCategory.MARKDOWN, ext.toUpperCase());
     assert.equal(mediaOf(`docs/file.${ext}`), null, `${ext} 不当页内媒体预览`);
-    assert.equal(servedType(`docs/file.${ext}`), 'text/markdown; charset=utf-8', ext);
   }
-  assert.equal(openCategoryOf('a.png'), OpenCategory.IMAGE);
+  for (const name of ['a.png', 'a.JPG', 'a.heic']) assert.equal(openCategoryOf(name), OpenCategory.IMAGE, name);
+  for (const name of ['a.svg', 'dir/Logo.SVG']) {
+    assert.equal(openCategoryOf(name), OpenCategory.SVG, name);
+    assert.equal(mediaOf(name)?.kind, 'image', `${name} 页内仍当图片显示`);
+  }
   assert.equal(openCategoryOf('a.mp3'), OpenCategory.AUDIO);
   assert.equal(openCategoryOf('a.mp4'), OpenCategory.VIDEO);
   assert.equal(openCategoryOf('a.glb'), OpenCategory.MODEL);
   for (const name of ['a.txt', 'a.js', 'a.swift', 'a.json', 'README', 'Dockerfile', 'Makefile', '.gitignore', '.env.local', '.md', '.pdf', 'dir.pdf/README', 'a.toString', '']) {
     assert.equal(openCategoryOf(name), OpenCategory.TEXT, name);
   }
-  for (const name of ['a.swift', 'README', 'Dockerfile', 'Makefile', '.gitignore', 'LICENSE', '.env', '.env.local']) {
-    assert.equal(servedType(name), 'text/plain; charset=utf-8', name);
+});
+
+test('canOpenInCoda：.ts、.mts、.plist、.bin、.3mf 故意排除；别的能放的媒体、文档和按名字认得的文本照旧', () => {
+  for (const ext of ['ts', 'mts', 'plist', 'bin', '3mf']) {
+    for (const name of [`a.${ext}`, `dir/A.${ext.toUpperCase()}`, `.env.${ext}`]) assert.equal(canOpenInCoda(name), false, name);
   }
-  // 带已知扩展名的 .env.* 必须保留对应扩展名的 MIME，不被 .env.* 兜底覆盖
-  assert.equal(servedType('.env.json'), 'application/json; charset=utf-8');
-  assert.equal(servedType('.env.yaml'), 'text/yaml; charset=utf-8');
-  assert.equal(servedType('.env.md'), 'text/markdown; charset=utf-8');
-  assert.equal(servedType('.env.pdf'), 'application/pdf');
+  for (const name of ['a.tsx', 'a.cts', 'a.js', 'a.json', 'a.mtl', 'a.xml', 'a.rtf', 'a.html', 'a.xhtml', 'a.md', 'a.pdf', 'a.docx', 'a.svg', 'a.mp3', 'a.mov', 'a.glb',
+    '.env', '.env.local', '.env.json', 'Makefile', 'Dockerfile', 'README', 'LICENSE', '.gitignore']) assert.equal(canOpenInCoda(name), true, name);
+  for (const name of ['a.zip', 'a.xyz', 'noext', 'a.mkv', 'a.avi', '.ts']) assert.equal(canOpenInCoda(name), false, name);
+});
+
+test('服务只供应页面自己要用的：文本、Markdown、HTML、文档一律 415；图片、音视频、3D、.bin、.mtl 照常（含 Range）', async t => {
+  const { root, get } = await serving(t);
+  const refused = ['a.md', 'a.markdown', 'a.html', 'a.htm', 'a.xhtml', 'a.pdf', 'a.docx', 'a.key', 'a.js', 'a.txt', 'a.json', 'a.xml', 'a.plist', 'a.rtf', 'a.ts', '.env', '.env.json', 'Makefile'];
+  for (const name of refused) {
+    await writeFile(join(root, name), BODY);
+    assert.equal(servedType(name), null, name);
+    for (const options of [undefined, { method: 'HEAD' }, { headers: { range: 'bytes=0-3' } }]) assert.equal((await get(name, options)).res.status, 415, name);
+  }
+  for (const [name, type] of [['b.png', 'image/png'], ['b.svg', 'image/svg+xml'], ['b.mp3', 'audio/mpeg'], ['b.mp4', 'video/mp4'], ['b.glb', 'model/gltf-binary'],
+    ['b.3mf', 'model/3mf'], ['b.bin', 'application/octet-stream'], ['b.mtl', 'text/plain; charset=utf-8']]) {
+    await writeFile(join(root, name), BODY);
+    const whole = await get(name), part = await get(name, { headers: { range: 'bytes=2-3' } });
+    assert.deepEqual([whole.res.status, whole.res.headers.get('content-type'), whole.body.equals(BODY)], [200, type, true], name);
+    assert.deepEqual([part.res.status, part.body.toString()], [206, '23'], name);
+  }
+});
+
+test('嵌套 Markdown 相对链接经服务取图片：受工作目录校验约束，文档和文本不供应', async t => {
   const { root, base, url } = await serving(t);
   await mkdir(join(root, 'docs'), { recursive: true });
   await mkdir(join(root, 'assets'), { recursive: true });
-  await writeFile(join(root, 'docs', 'README.md'), '[pdf](./manual.pdf) [txt](./example.txt)\n');
+  await writeFile(join(root, 'docs', 'README.md'), '![d](../assets/diagram.png) [pdf](./manual.pdf)\n');
   await writeFile(join(root, 'docs', 'manual.pdf'), '%PDF-1.7');
-  await writeFile(join(root, 'docs', 'example.txt'), 'hello txt\n');
-  await writeFile(join(root, 'docs', 'guide.md'), '# guide\n');
-  await writeFile(join(root, 'docs', 'spec.docx'), 'PK-docx');
-  await writeFile(join(root, 'docs', '.env.json'), '{"a":1}');
-  await writeFile(join(root, 'docs', '.env.local'), 'KEY=1\n');
   await writeFile(join(root, 'assets', 'diagram.png'), 'PNGDATA');
-  await writeFile(join(base, 'outside.pdf'), 'TOP-SECRET-PDF');
-  await symlink(join(base, 'outside.pdf'), join(root, 'docs', 'escape.pdf'));
+  await writeFile(join(base, 'outside.png'), 'TOP-SECRET-PNG');
+  await symlink(join(base, 'outside.png'), join(root, 'docs', 'escape.png'));
 
   const docBase = url('docs/README.md');
   const fetchRel = async rel => {
@@ -246,51 +263,30 @@ test('打开偏好类别归类与嵌套 Markdown 相对链接：统一经流式�
     return { status: res.status, type: res.headers.get('content-type'), text: await res.text() };
   };
 
-  assert.deepEqual(await fetchRel('./manual.pdf'), { status: 200, type: 'application/pdf', text: '%PDF-1.7' });
-  assert.deepEqual(await fetchRel('./example.txt'), { status: 200, type: 'text/plain; charset=utf-8', text: 'hello txt\n' });
-  assert.deepEqual(await fetchRel('./guide.md'), { status: 200, type: 'text/markdown; charset=utf-8', text: '# guide\n' });
-  assert.deepEqual(await fetchRel('./spec.docx'), {
-    status: 200,
-    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    text: 'PK-docx',
-  });
   assert.deepEqual(await fetchRel('../assets/diagram.png'), { status: 200, type: 'image/png', text: 'PNGDATA' });
-  assert.deepEqual(await fetchRel('./.env.json'), { status: 200, type: 'application/json; charset=utf-8', text: '{"a":1}' });
-  assert.deepEqual(await fetchRel('./.env.local'), { status: 200, type: 'text/plain; charset=utf-8', text: 'KEY=1\n' });
+  assert.equal((await fetchRel('./manual.pdf')).status, 415);
 
-  const escapeLink = await fetchRel('./escape.pdf');
+  const escapeLink = await fetchRel('./escape.png');
   assert.equal(escapeLink.status, 403, '指向目录外的符号链接必须被拒绝');
-  assert.equal(escapeLink.text.includes('TOP-SECRET-PDF'), false);
+  assert.equal(escapeLink.text.includes('TOP-SECRET-PNG'), false);
 
-  const traverse = await fetchRel('../../outside.pdf');
+  const traverse = await fetchRel('../../outside.png');
   assert.notEqual(traverse.status, 200, '越出根目录的相对路径必须被拒绝');
-  assert.equal(traverse.text.includes('TOP-SECRET-PDF'), false);
+  assert.equal(traverse.text.includes('TOP-SECRET-PNG'), false);
 
   if (process.platform !== 'win32') {
-    await execFileAsync('mkfifo', [join(root, 'docs', 'pipe.txt')]);
-    const fifo = await fetch(new URL('./pipe.txt', docBase), { signal: AbortSignal.timeout(2000) });
+    await execFileAsync('mkfifo', [join(root, 'docs', 'pipe.png')]);
+    const fifo = await fetch(new URL('./pipe.png', docBase), { signal: AbortSignal.timeout(2000) });
     assert.equal(fifo.status, 404, '命名管道（FIFO）必须以 O_NONBLOCK 及时拒绝，不能阻塞');
   }
 });
 
-test('供应类型：xml、plist、rtf 纯文本；html、htm、xhtml 照旧；这几类 Coda 仍可打开', () => {
-  for (const ext of ['xml', 'plist', 'rtf']) {
-    for (const name of [`a.${ext}`, `A.${ext.toUpperCase()}`]) {
-      assert.equal(servedType(name), 'text/plain; charset=utf-8', name);
-      assert.equal(canOpenInCoda(name), true, name);
-    }
-  }
-  assert.equal(servedType('a.html'), 'text/html; charset=utf-8');
-  assert.equal(servedType('a.htm'), 'text/html; charset=utf-8');
-  assert.equal(servedType('a.xhtml'), 'application/xhtml+xml; charset=utf-8');
-});
-
 test('nosniff：成功、206、304、HEAD、OPTIONS 预检和 400、403、404、405、415、416 都带', async t => {
   const { root, get } = await serving(t);
-  await writeFile(join(root, 'a.html'), '<p>x</p>');
+  await writeFile(join(root, 'a.png'), 'x');
   const etag = (await get('a.mp3')).res.headers.get('etag');
   const cases = [
-    [200, 'a.mp3'], [200, 'a.html'], [206, 'a.mp3', { headers: { range: 'bytes=0-3' } }], [304, 'a.mp3', { headers: { 'if-none-match': etag } }],
+    [200, 'a.mp3'], [200, 'a.png'], [206, 'a.mp3', { headers: { range: 'bytes=0-3' } }], [304, 'a.mp3', { headers: { 'if-none-match': etag } }],
     [200, 'a.mp3', { method: 'HEAD' }], [204, 'a.mp3', { method: 'OPTIONS' }],
     [400, '..%2Fsecret.mp3'], [400, '%E0%A4%A.mp3'], [403, 'leak.mp3'], [404, 'missing.mp3'], [404, 'a.mp3', { tok: 'wrong' }], [404, 'dir.mp3'],
     [405, 'a.mp3', { method: 'POST' }], [415, 'archive.zip'], [416, 'a.mp3', { headers: { range: 'bytes=99-' } }],
@@ -325,55 +321,4 @@ test('SVG 的 CSP：200、206、304 各自带 MIME、CSP、nosniff，HEAD 同；
     assert.equal(r.res.headers.get('content-type'), status === 304 ? null : 'image/svg+xml', label); // 304 服务本来就不带 content-type
   }
   for (const name of ['a.png', 'a.html', 'a.mp3', 'missing.mp3']) assert.equal((await get(name)).res.headers.get('content-security-policy'), null, name);
-});
-
-test('HTML 的 content-type 按文件开头的实际编码写 charset：GBK、BOM、无声明、认不出、UTF-16 声明；200、206、HEAD、304', async t => {
-  const { root, get } = await serving(t);
-  const GBK = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]);
-  const files = {
-    'gbk.html': Buffer.concat([Buffer.from('<meta charset="gbk"><p>'), GBK]),
-    'Gb.HTM': Buffer.concat([Buffer.from('<meta http-equiv="Content-Type" content="text/html; charset=GB2312"><p>'), GBK]),
-    'plain.html': Buffer.from('<p>没写声明</p>'),
-    'bom.html': Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<meta charset="gbk"><p>中文')]),
-    'bogus.html': Buffer.from('<meta charset="no-such"><p>x'),
-    'utf16.html': Buffer.from('<meta charset="utf-16le"><p>x'),
-    'late.html': Buffer.concat([Buffer.from(`<!-- ${'x'.repeat(1100)} --><meta charset="gbk"><p>`), GBK]), // 声明在前 1024 字节之外：不算
-    'empty.html': Buffer.alloc(0),
-  };
-  for (const [name, bytes] of Object.entries(files)) await writeFile(join(root, name), bytes);
-  const type = async (name, options) => (await get(name, options)).res.headers.get('content-type');
-  assert.equal(await type('gbk.html'), 'text/html; charset=gbk');
-  assert.equal(await type('Gb.HTM'), 'text/html; charset=gbk', 'gb2312 规范化成 gbk');
-  assert.equal(await type('plain.html'), 'text/html; charset=utf-8');
-  assert.equal(await type('bom.html'), 'text/html; charset=utf-8', 'BOM 优先于 meta');
-  assert.equal(await type('bogus.html'), 'text/html; charset=utf-8');
-  assert.equal(await type('utf16.html'), 'text/html; charset=utf-8', 'UTF-16 声明按 UTF-8');
-  assert.equal(await type('late.html'), 'text/html; charset=utf-8');
-  assert.equal(await type('empty.html'), 'text/html; charset=utf-8');
-  // Range 按文件开头判断，不按请求的区间；HEAD 同
-  const ranged = await get('gbk.html', { headers: { range: 'bytes=5-' } });
-  assert.equal(ranged.res.status, 206);
-  assert.equal(ranged.res.headers.get('content-type'), 'text/html; charset=gbk');
-  assert.equal((await get('gbk.html', { method: 'HEAD' })).res.headers.get('content-type'), 'text/html; charset=gbk');
-  // 304 照旧不带 content-type
-  const etag = (await get('gbk.html')).res.headers.get('etag');
-  const cached = await get('gbk.html', { headers: { 'if-none-match': etag } });
-  assert.deepEqual([cached.res.status, cached.res.headers.get('content-type')], [304, null]);
-  // 响应体原样，不转码
-  assert.equal((await get('gbk.html')).body.equals(files['gbk.html']), true);
-  // 其他类型的头不变
-  await writeFile(join(root, 'a.xhtml'), '<meta charset="gbk">');
-  await writeFile(join(root, 'a.md'), '# x');
-  assert.equal(await type('a.xhtml'), 'application/xhtml+xml; charset=utf-8');
-  assert.equal(await type('a.md'), 'text/markdown; charset=utf-8');
-});
-
-test('HTML 服务端判定与页内预览共用同一个函数：真实 gbk.html 样例', async t => {
-  const { readFile } = await import('node:fs/promises');
-  const { htmlEncodingOf } = await import('../view/charset.mjs');
-  const { root, get } = await serving(t);
-  const bytes = await readFile(new URL('./fixtures/html/gbk.html', import.meta.url));
-  await writeFile(join(root, 'gbk.html'), bytes);
-  assert.equal((await get('gbk.html')).res.headers.get('content-type'), `text/html; charset=${htmlEncodingOf(bytes)}`);
-  assert.equal(htmlEncodingOf(bytes), 'gbk');
 });

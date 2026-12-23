@@ -28,6 +28,13 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
     if (host.failRead) return page.post({ ...base, error: host.failRead });
     page.post({ ...base, token: host.service ? 'tok' : null, size: Buffer.byteLength(host.files[request.path] ?? 'x'), mtimeMs: 1 });
   };
+  // address：host.autoRead 时自动回答根目录下的绝对路径。
+  const answerAddress = request => {
+    if (request.generation !== host.generation) return;
+    const base = { type: 'addressed', generation: request.generation, requestId: request.requestId };
+    if (host.failRead) return page.post({ ...base, error: host.failRead });
+    page.post({ ...base, path: `${host.root}/${request.path}` });
+  };
   const answer = request => {
     if (request.generation !== host.generation) return;
     const base = { generation: host.generation, requestId: request.requestId };
@@ -39,7 +46,7 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
   };
   page = await loadApp(t, {
     platform,
-    postMessage: message => { sent.push(message); if (message.type === 'list') queueMicrotask(() => answer(message)); else if (message.type === 'read' && host.autoRead) queueMicrotask(() => answerRead(message)); else if (message.type === 'media' && host.autoRead) queueMicrotask(() => answerMedia(message)); },
+    postMessage: message => { sent.push(message); if (message.type === 'list') queueMicrotask(() => answer(message)); else if (message.type === 'read' && host.autoRead) queueMicrotask(() => answerRead(message)); else if (message.type === 'media' && host.autoRead) queueMicrotask(() => answerMedia(message)); else if (message.type === 'address' && host.autoRead) queueMicrotask(() => answerAddress(message)); },
     on: (name, fn) => { events[name] = fn; },
     ...(back ? { back: titles => calls.back.push(titles) } : {}),
     copy: text => calls.copy.push(text),
@@ -49,7 +56,7 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
     close: () => { calls.close = (calls.close ?? 0) + 1; },
     ...coda,
   }, { motion });
-  host.session = (id = 's1', path = '/A', project = null) => { host.generation++; page.post({ type: 'session', generation: host.generation, session: id }); page.post({ type: 'root', generation: host.generation, state: 'ready', path, project }); };
+  host.session = (id = 's1', path = '/A', project = null) => { host.generation++; host.root = path; page.post({ type: 'session', generation: host.generation, session: id }); page.post({ type: 'root', generation: host.generation, state: 'ready', path, project }); };
   host.requests = async type => { await flush(); return sent.filter(m => m.type === type); };
   host.answer = (request, body) => page.post({ type: ReplyOf[request.type], generation: request.generation, requestId: request.requestId, ...body });
   host.changed = () => page.post({ type: 'changed', generation: host.generation });

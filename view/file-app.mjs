@@ -12,7 +12,7 @@ import { noticeText } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { mountPress } from './press.mjs';
-import { RootState, Type, canOpenInCoda } from './protocol.mjs';
+import { RootState, Type, canOpenInCoda, fileUrl } from './protocol.mjs';
 
 const coda = window.coda;
 const $ = id => document.getElementById(id);
@@ -42,8 +42,8 @@ const press = mountPress({ consumed: menu.consumed }); // 按下反馈：刷新�
 const chat = createChat({ link: conn.link, copy: text => coda.copy(text), hint });
 // 交给 Coda 打开：和资源页共用 external.mjs 的串行与作废（换会话、根目录、文件参数时 cancel）；失败在原地提示。
 const external = createExternalOpener({
-  grant: path => conn.link.call(Type.MEDIA, { path }),
-  open: url => coda.open(url),
+  address: path => conn.link.call(Type.ADDRESS, { path }),
+  open: path => coda.open(fileUrl(path)),
   fallback: (_, error) => hint.show(`打不开文件：${error?.message ?? '未知原因'}`),
 });
 const preview = mountPreview($('preview'), {

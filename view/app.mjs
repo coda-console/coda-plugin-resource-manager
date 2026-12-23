@@ -15,7 +15,7 @@ import { Model, STATE_LIMIT, View, noticeText, parseState, putSession, trimState
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { mountPress, onMotionChange, reducedMotion } from './press.mjs';
-import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, openCategoryOf } from './protocol.mjs';
+import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, openCategoryOf } from './protocol.mjs';
 import { createRestore, createTrail } from './restore.mjs';
 import { createSearch } from './search.mjs';
 import { mountSearchbar } from './searchbar.mjs';
@@ -189,8 +189,8 @@ function openInView(path) {
 // 交给 Coda 打开走 external.mjs 的单在途串行队列（和独立窗口共用）：
 // 换会话、根目录变化、切目录、打开属性页、改开页内文件、关预览时作废，防止旧操作晚完成或晚失败覆盖新状态；失败静默退回页内预览。
 const external = createExternalOpener({
-  grant: path => conn.link.call(Type.MEDIA, { path }),
-  open: url => coda.open(url),
+  address: path => conn.link.call(Type.ADDRESS, { path }),
+  open: path => coda.open(fileUrl(path)),
   fallback: ({ path, select }) => { if (model.ready) openInline(path, { select }); },
 });
 const cancelExternal = external.cancel;
@@ -199,18 +199,13 @@ function openInline(path, { select = true } = {}) {
   note({ kind: 'push', from: mode(), to: 'preview' });
   model.openFile(path, { select });
 }
-// 按类别读取当前默认打开方式：用户切过的按记下的；没切过的，文档类（PDF、Office、iWork）页内没有预览，默认交给 Coda；
-// HTML（.html、.htm）自 Coda v0.3.36 起在隔离沙箱里渲染，也默认交给 Coda；.xhtml 同属 html 类别但 Coda 不走沙箱，仍默认页内预览；其余走资源管理器页内预览。
-const defaultOpenWith = path => {
-  const category = openCategoryOf(path);
-  if (category === OpenCategory.DOCUMENT) return OpenWith.CODA;
-  if (category === OpenCategory.HTML) return /\.xhtml$/i.test(path) ? OpenWith.INLINE : OpenWith.CODA;
-  return OpenWith.INLINE;
-};
+// 按类别读取当前默认打开方式：用户切过的按记下的；没切过的，图片（SVG 单独一类，不在内）和 PDF、Office、iWork 交给 Coda，其余走资源管理器页内预览。
+const CODA_BY_DEFAULT = new Set([OpenCategory.IMAGE, OpenCategory.DOCUMENT]);
+const defaultOpenWith = path => (CODA_BY_DEFAULT.has(openCategoryOf(path)) ? OpenWith.CODA : OpenWith.INLINE);
 const openModeOf = path => (persisted.openWith[openCategoryOf(path)] ?? defaultOpenWith(path)) === OpenWith.CODA ? OpenWith.CODA : OpenWith.INLINE;
 const canOpenExternal = path => typeof coda.open === 'function' && model.ready && Boolean(model.root?.path) && canOpenInCoda(path);
 // 打开文件的统一入口（目录树、图标视图和搜索结果）：按该类别当前默认习惯决定走 Coda 还是页内预览；
-// 走 coda.open 时复用单在途串行队列与本机流式服务，失败静默退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
+// 走 coda.open 时复用单在途串行队列，失败静默退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
 // select 为假（搜索结果）时走页内预览只设预览，不改 model.selected。
 function openFile(path, { select = true, via = null } = {}) {
   const target = via ?? openModeOf(path);
@@ -552,7 +547,7 @@ preview.onScroll(menu.hide);
 // ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
 // 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有复制路径和属性。
-// 行菜单里的打开方式切换项（目录树、图标视图、搜索结果共用）：仅对可经流式服务交给 Coda 的普通文件显示。
+// 行菜单里的打开方式切换项（目录树、图标视图、搜索结果共用）：仅对能交给 Coda 打开的普通文件显示。
 function altOpenItem(row, { select = true } = {}) {
   if (row.kind !== EntryKind.FILE || !canOpenExternal(row.path)) return [];
   const next = openModeOf(row.path) === OpenWith.CODA ? OpenWith.INLINE : OpenWith.CODA;

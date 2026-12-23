@@ -682,6 +682,9 @@ try {
   const ROW_ITEMS = ['添加到聊天', '复制相对路径', '复制绝对路径', '属性'], ROW_SHAPE = ['BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
   // Mac 的第一项是「打开」，后面一条分隔线；iPhone 轻点就是打开，菜单不加。
   const MAC_OPEN = ['打开', ...ROW_ITEMS], MAC_SHAPE = ['BUTTON', 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
+  // 能交给 Coda 的文件（notes.txt）另有打开方式一项：Mac 跟在「打开」后面，iPhone 在最前面，后面都是一条分隔线。
+  const FILE_ITEMS = { mac: ['打开', '在 Coda 中打开', ...ROW_ITEMS], ios: ['在 Coda 中打开', ...ROW_ITEMS] };
+  const FILE_SHAPE = { mac: ['BUTTON', ...MAC_SHAPE], ios: ['BUTTON', 'HR', ...ROW_SHAPE] };
   for (const [size, platform, theme] of [['mac', 'mac', 'light'], ['mac', 'mac', 'dark'], ['portrait', 'ios', 'light'], ['landscape', 'ios', 'dark']]) {
     await open(size, platform, theme);
     const [sl, sr] = size === 'landscape' ? [59, 59] : [0, 0];
@@ -689,8 +692,8 @@ try {
     const file = await evaluate(menuInfo);
     const body = file.shape.slice(file.shape.indexOf('BUTTON'));
     const mac = platform === 'mac';
-    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、分隔线、' : ''}添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
-      JSON.stringify(file.names) === JSON.stringify(mac ? MAC_OPEN : ROW_ITEMS) && JSON.stringify(body) === JSON.stringify(mac ? MAC_SHAPE : ROW_SHAPE) && (platform !== 'ios' || file.heights.every(x => x >= 44))
+    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、' : ''}在 Coda 中打开、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
+      JSON.stringify(file.names) === JSON.stringify(FILE_ITEMS[platform]) && JSON.stringify(body) === JSON.stringify(FILE_SHAPE[platform]) && (platform !== 'ios' || file.heights.every(x => x >= 44))
       && file.left >= sl && file.right <= file.w - sr && file.top >= 0 && file.bottom <= file.h, JSON.stringify(file));
     await showRowMenu(platform, 'dangling');
     const dead = await evaluate(menuInfo);
