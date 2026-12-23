@@ -83,7 +83,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // HTML（html、htm、xhtml）读到字节后先 decodeHtmlBytes 解码，写回 result.text，预览和源码共用；解码失败退回源码（用读取时的 UTF-8 文本）并提示。
 // Markdown 和 HTML 正文先挂载，渲染结果里有本地图片才取口令，到了再给还没地址的图片补 src（第 27.2 节）；口令任务和图片回调由「正文版本」持有，换了正文或退场就作废。
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
-// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「在 Coda 中打开」按钮；canOpenInCoda 缺省为假，不放按钮，动作与行菜单的同名项一致，由页面给。
+// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 预览」按钮；canOpenInCoda 缺省为假，不放按钮，动作同行菜单「预览方式」里选 Coda，由页面给。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
 export function mountPreview(el, { read, copy, actions = [], copyInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
@@ -176,7 +176,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   };
   // retire 为假：show 的挂载，版本等挂载成功、提交时再加；其余调用（退场、换成别的画面）立即加。
   const revoke = (retire = true) => { if (retire) bodyVersion++; stopMedia(); viewer?.dispose(); viewer = null; inspectSlot.replaceChildren(); inspectSlot.hidden = true; if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null; };
-  const codaAction = () => (canOpenInCoda(path) ? { label: '在 Coda 中打开', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
+  const codaAction = () => (canOpenInCoda(path) ? { label: '用 Coda 预览', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
   const notice = (title, detail, action) => body.replaceChildren(h('div', { class: 'empty' },
     h('p', {}, title), detail ? h('p', { class: 'secondary' }, detail) : null,
     action ? h('button', { class: 'link', onclick: action.run }, action.label) : null));

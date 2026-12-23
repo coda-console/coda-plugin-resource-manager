@@ -288,7 +288,7 @@ button.icon svg { display: block; }
 /* 底部的短提示：普通的是前景色（成功），.warn 是橙色（失败）。 */
 .hint { position: fixed; left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); bottom: calc(8px + var(--safe-bottom)); z-index: 10;
   padding: 8px 12px; border: 1px solid var(--coda-outline, var(--line)); border-radius: var(--coda-radius-card, 10px);
-  background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-foreground, #1d1d1f); }
+  background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-foreground, #1d1d1f); overflow-wrap: anywhere; }
 .hint.warn { color: var(--coda-orange, #b25000); }
 
 /* 属性页：头部和正文同预览（.preview 的 .phead、.pbody）；正文是 标签 值 两列，值可以折行、可以选中。 */

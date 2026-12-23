@@ -6,6 +6,7 @@ import { addText } from './lib/draft.mjs';
 import { dirSize, statPath } from './lib/info.mjs';
 import { createMedia } from './lib/media.mjs';
 import { createSearcher } from './lib/search.mjs';
+import { resolveFile } from './lib/paths.mjs';
 import { NO_ROOT, queryRoot, sameRoot } from './lib/root.mjs';
 import {
   EntryKind, ErrorCode, MESSAGE_LIMIT, REQUEST_ID_MAX, ReplyOf, RootState, Type, fail, messageSize,
@@ -135,13 +136,14 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
       if (service.on) token ??= media.grant(root);
       return { token, size: info.size, mtimeMs: info.mtimeMs }; // token 为 null：没有流式服务，页面退回分块读取
     },
+    [Type.ADDRESS]: async (message, { root }) => ({ path: await resolveFile(root, message.path, s.listing) }),
     async [Type.ADD_TEXT](message, { generation }) {
       if (!s.session) throw fail(ErrorCode.NO_ROOT, '没有会话');
       return await addText(coda, s.session, message, { valid: () => !stale(generation), signal: s.abort.signal }) ? {} : null;
     },
   };
   // 回答依赖根目录的：读完回来根目录换了，不能带旧根目录的内容。
-  const rootBound = new Set([Type.LIST, Type.STAT]);
+  const rootBound = new Set([Type.LIST, Type.STAT, Type.ADDRESS]);
   // 统计和搜索：作废（会话、根目录变了或视图关了）一律静默，不回答。
   const silentWhenVoid = new Set([Type.DIR_SIZE, Type.SEARCH]);
 
@@ -180,7 +182,7 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
         if (stale(message.generation)) return undefined;
         s.listing.detach();
         return refreshRoot();
-      case Type.LIST: case Type.READ: case Type.STAT: case Type.DIR_SIZE: case Type.ADD_TEXT: case Type.SEARCH: case Type.MEDIA: return request(message);
+      case Type.LIST: case Type.READ: case Type.STAT: case Type.DIR_SIZE: case Type.ADD_TEXT: case Type.SEARCH: case Type.MEDIA: case Type.ADDRESS: return request(message);
       case Type.DIR_SIZE_CANCEL: return cancelSizing(message);
       case Type.SEARCH_CANCEL: return cancelSearch(message);
     }

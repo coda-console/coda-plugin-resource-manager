@@ -51,7 +51,7 @@ test('类别：html、htm、xhtml（不分大小写）归 html，默认页内「
   assert.deepEqual(modes.buttons().map(b => b.label), ['预览', '源码']);
 });
 
-test('canOpenInCoda：流式服务肯供应才为真——txt、RTF、HTML 为真；未知扩展名、mkv、avi 为假', () => {
+test('canOpenInCoda：txt、RTF、HTML 为真；未知扩展名、mkv、avi 为假', () => {
   for (const name of ['a.txt', 'a.rtf', 'a.html', 'a.htm', 'a.xhtml', 'a.pdf', 'README.md', 'a.png']) assert.equal(canOpenInCoda(name), true, name);
   for (const name of ['a.xyz', 'noext', 'a.mkv', 'a.avi']) assert.equal(canOpenInCoda(name), false, name);
 });
@@ -229,7 +229,7 @@ test('Mac 独立窗口：⌘F 打开查找条，留在 HTML 预览里，找得�
   assert.equal(pick(page, 'fcount').textContent, '1/2');
 });
 
-// 0.10.1 起 .html 默认交给 Coda：要在页内预览的用例先存「页内」偏好。
+// 记过「页内」的 html 偏好（和现在的默认值一样）。
 const savedInlineHtml = { v: 1, seq: 1, hidden: false, sort: 'name', view: 'list', openWith: { html: 'inline' }, sessions: {} };
 
 test('Mac 侧栏：⌘F 打开查找条，留在 HTML 预览里', async t => {

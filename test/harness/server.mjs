@@ -3,6 +3,7 @@
 // 会话 W（给了第四个参数才有）：worktree 会话，checkout 带 projectId，`agents` 的回答里有它的项目名（第五个参数，缺省 demo），用来看 0.8.1 的根目录标题（页面收到的 root 消息里带 project，名字由模块从项目列表取）。
 // 平台与安全区：?platform=ios 时 <html> 带 coda-ios、字号 17px；?safe=上,右,下,左 模拟 env(safe-area-inset-*)（点数，如 0,59,21,59）。
 // 单独打开页面地址（/view/index.html?platform=ios）时，coda.open 跳到文件页、coda.close 返回，可直接用手机尺寸截图。
+// coda.open 交来的 file:// 地址浏览器打不开：记在 window.__opens 里（控制页里则写进日志）。
 // 文件视图：地址后加 ?view=file&session=A&path=相对路径，页面启动值同 coda.open({ view: 'file', args })。
 // 主题消息 { harness: 'theme', kind, fontSize? }：fontSize 缺省用平台默认值，页面底色随 --coda-background。
 // 原生返回：页面声明 coda.back(标题数组) 时记在 window.__backs 里并告诉控制页；控制页的「返回」按钮、或往页面发 { harness: 'back' }，触发 on('back', { steps: 1 })。
@@ -99,6 +100,7 @@ window.coda = { platform: query.get('platform') || 'mac', plugin: 'resource-mana
   on: (name, fn) => { (listeners[name] ||= []).push(fn); },
   close: () => { if (parent === window) history.back(); else parent.postMessage({ harness: 'close' }, '*'); },
   open: target => { if (parent !== window) return parent.postMessage({ harness: 'open', target }, '*');
+    if (typeof target === 'string') { (window.__opens ||= []).push(target); return; }
     const next = new URLSearchParams(location.search); next.set('session', target.args.session); next.set('path', target.args.path); location.href = '/view/file.html?' + next; } };
 const connection = Math.random().toString(36).slice(2);
 const events = new EventSource('/events?id=' + connection + '&view=' + (isFile ? 'file' : 'files') + '&args=' + encodeURIComponent(JSON.stringify(startArgs))), opened = new Promise(resolve => events.addEventListener('open', resolve));

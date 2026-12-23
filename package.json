@@ -4,7 +4,7 @@
   "displayName": "资源管理器",
   "description": "浏览会话目录，预览文本、图片、音视频与 3D 模型",
   "icon": { "symbol": "folder.fill", "color": "blue" },
-  "version": "0.10.3",
+  "version": "0.11.0",
   "categories": ["工作流程"],
   "license": "MIT",
   "repository": {
