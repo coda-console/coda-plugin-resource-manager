@@ -42,9 +42,10 @@ const press = mountPress({ consumed: menu.consumed }); // 按下反馈：刷新�
 const chat = createChat({ link: conn.link, copy: text => coda.copy(text), hint });
 // 交给 Coda 打开：和资源页共用 external.mjs 的串行与作废（换会话、根目录、文件参数时 cancel）；失败在原地提示。
 const external = createExternalOpener({
+  hint,
   address: path => conn.link.call(Type.ADDRESS, { path }),
   open: path => coda.open(fileUrl(path)),
-  fallback: (_, error) => hint.show(`打不开文件：${error?.message ?? '未知原因'}`),
+  fallback: (_, error) => hint.show(`Coda 打不开：${error?.message ?? '未知原因'}`),
 });
 const preview = mountPreview($('preview'), {
   read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
@@ -66,7 +67,7 @@ const preview = mountPreview($('preview'), {
     );
   },
   canOpenInCoda: path => typeof coda.open === 'function' && canOpenInCoda(path),
-  openInCoda: path => { hint.hide(); external.request({ path }); },
+  openInCoda: path => { if (external.request({ path })) hint.hide(); }, // 收掉上一次的失败提示；还在打开同一个文件时不动它的「正在打开」
   openRelative: relPath => {
     const mine = want.session;
     Promise.resolve().then(() => coda.open({ view: 'file', args: { session: want.session, path: relPath } })).then(

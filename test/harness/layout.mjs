@@ -35,6 +35,7 @@ const SAMPLE_JS = [ // assets/sample.js：高亮用的样本（不放在 src 里
   'export async function main(items) { for (const item of items) console.log(item?.value ?? undefined); }',
   '',
 ].join('\n');
+const LONG_IMAGE = `0${'_unbroken'.repeat(20)}.png`; // assets 里：没有断点的长文件名，看「正在打开」的提示会不会撑破版面
 const HIDDEN_NAME = '.DS_Store'; // 页面默认藏起来的名字之一：「显示隐藏文件」打开后它才出现，这就是选完之后该等到的样子
 const ROOT_ROWS = 4 + 3 + 1 + 2 + FILLER; // 四个目录、三个文件、一个长名字、两个链接、填充；HIDDEN_NAME 默认被页面藏起来，不算
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -124,7 +125,7 @@ async function start() {
   const touch = (path, text = 'x\n') => writeFile(join(fixture, path), text);
   await Promise.all([
     touch('src/app.js'), touch('assets/sample.js', SAMPLE_JS), touch('src/util.mjs'), touch('src/style.css'), touch('docs/README.md'), touch('docs/guide.txt'), touch('assets/logo.png'), touch(join('docs', LONG_DIR, LONG_SUB, DEEP_FILE)),
-    ...TYPED.map(name => touch(join('assets', name))),
+    ...TYPED.map(name => touch(join('assets', name))), touch(join('assets', LONG_IMAGE)),
     touch('LICENSE'), touch('package.json', '{}\n'), touch('notes.txt', Array.from({ length: LONG_LINES }, (_, i) => `line ${i + 1}`).join('\n') + '\n'),
     touch(LONG_NAME), touch(HIDDEN_NAME), ...Array.from({ length: FILLER }, (_, i) => touch(`zz-${String(i).padStart(3, '0')}.txt`)),
   ]);
@@ -682,8 +683,13 @@ try {
   const ROW_ITEMS = ['添加到聊天', '复制相对路径', '复制绝对路径', '属性'], ROW_SHAPE = ['BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
   // Mac 的第一项是「打开」，后面一条分隔线；iPhone 轻点就是打开，菜单不加。
   const MAC_OPEN = ['打开', ...ROW_ITEMS], MAC_SHAPE = ['BUTTON', 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
-  // 能交给 Coda 的文件（notes.txt）另有打开方式一项：Mac 跟在「打开」后面，iPhone 在最前面，后面都是一条分隔线。
-  const FILE_ITEMS = { mac: ['打开', '在 Coda 中打开', ...ROW_ITEMS], ios: ['在 Coda 中打开', ...ROW_ITEMS] };
+  // 能交给 Coda 的文件（notes.txt）另有「预览方式」一项：Mac 跟在「打开」后面，iPhone 在最前面，后面都是一条分隔线。
+  const FILE_ITEMS = { mac: ['打开', '预览方式', ...ROW_ITEMS], ios: ['预览方式', ...ROW_ITEMS] };
+  // 「预览方式」这一层：Mac 放得下时在侧面板里，放不下和 iPhone 一样换进根面板（多一个「返回」）。
+  const wayMenu = `(() => { const sub = document.getElementById('submenu'), panel = sub.hidden ? document.getElementById('menu') : sub, r = panel.getBoundingClientRect(), items = [...panel.querySelectorAll('button')];
+    return { flyout: !sub.hidden, names: items.map(x => x.textContent), checked: items.filter(x => x.getAttribute('aria-checked') === 'true').map(x => x.textContent), heights: items.map(x => x.getBoundingClientRect().height),
+      left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()`;
+  const openWays = async () => { await evaluate(`[...document.querySelectorAll('#menu button')].find(x => x.textContent === '预览方式').click()`); return evaluate(wayMenu); };
   const FILE_SHAPE = { mac: ['BUTTON', ...MAC_SHAPE], ios: ['BUTTON', 'HR', ...ROW_SHAPE] };
   for (const [size, platform, theme] of [['mac', 'mac', 'light'], ['mac', 'mac', 'dark'], ['portrait', 'ios', 'light'], ['landscape', 'ios', 'dark']]) {
     await open(size, platform, theme);
@@ -692,15 +698,36 @@ try {
     const file = await evaluate(menuInfo);
     const body = file.shape.slice(file.shape.indexOf('BUTTON'));
     const mac = platform === 'mac';
-    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、' : ''}在 Coda 中打开、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
+    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、' : ''}预览方式、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
       JSON.stringify(file.names) === JSON.stringify(FILE_ITEMS[platform]) && JSON.stringify(body) === JSON.stringify(FILE_SHAPE[platform]) && (platform !== 'ios' || file.heights.every(x => x >= 44))
       && file.left >= sl && file.right <= file.w - sr && file.top >= 0 && file.bottom <= file.h, JSON.stringify(file));
+    const ways = await openWays();
+    check(`${platform} ${size} ${theme}：「预览方式」${ways.flyout ? '弹在旁边' : '切到下一层'}，里面是 Coda、资源管理器（勾着资源管理器）${platform === 'ios' ? '，项至少 44 点' : ''}，不出屏幕`,
+      JSON.stringify(ways.names) === JSON.stringify([...(ways.flyout ? [] : ['返回']), 'Coda', '资源管理器']) && JSON.stringify(ways.checked) === '["资源管理器"]' && (platform !== 'ios' || (!ways.flyout && ways.heights.every(x => x >= 44)))
+      && ways.left >= sl && ways.right <= ways.w - sr && ways.top >= 0 && ways.bottom <= ways.h, JSON.stringify(ways));
     await showRowMenu(platform, 'dangling');
     const dead = await evaluate(menuInfo);
     check(`${platform} ${size} ${theme}：指向外面或失效的链接没有「添加到聊天」，有复制和属性`, JSON.stringify(dead.names) === JSON.stringify(ROW_ITEMS.slice(1)), JSON.stringify(dead));
     await showRowMenu(platform, 'latest-notes');
     check(`${platform} ${size} ${theme}：指向工作目录内的链接按目标显示，有「添加到聊天」`, JSON.stringify((await evaluate(menuInfo)).names) === JSON.stringify(mac ? MAC_OPEN : ROW_ITEMS));
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  }
+
+  // Mac 窗口够宽、在行的靠右处右键：「预览方式」弹在根面板左边。
+  await open('window', 'mac', 'light');
+  await evaluate(`(() => { const row = [...document.querySelectorAll('.row.entry')].find(r => r.textContent.includes('notes.txt')), r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.right - 40, clientY: r.top + r.height / 2 })); })()`);
+  const flown = await openWays(), rootLeft = await evaluate(`document.getElementById('menu').getBoundingClientRect().left`);
+  check('Mac 窗口：「预览方式」在根面板左边弹出，不出屏幕', flown.flyout && flown.right <= rootLeft && flown.left >= 0 && flown.top >= 0 && flown.bottom <= flown.h, JSON.stringify({ flown, rootLeft }));
+
+  // 打开得慢的提示：没有断点的长文件名折行，不撑破版面（图片默认交给 Coda；coda.open 换成一直不回来）。
+  for (const [size, platform] of [['mac', 'mac'], ['portrait', 'ios']]) {
+    await open(size, platform, 'light');
+    await evaluate(`coda.open = () => new Promise(() => {}); window.__open([...document.querySelectorAll('.row.dir')].find(r => r.textContent.includes('assets')))`);
+    await until(`[...document.querySelectorAll('.row .name')].some(x => x.textContent === ${JSON.stringify(LONG_IMAGE)})`, 'assets 展开');
+    await evaluate(`window.__open([...document.querySelectorAll('.row.file')].find(r => r.textContent.includes(${JSON.stringify(LONG_IMAGE)})))`);
+    await until(`!document.getElementById('hint').hidden`, '「正在打开」的提示');
+    const slow = await evaluate(`(() => { const el = document.getElementById('hint'), r = el.getBoundingClientRect(); return { text: el.textContent, warn: el.classList.contains('warn'), left: r.left, right: r.right, top: r.top, bottom: r.bottom, scroll: el.scrollWidth, client: el.clientWidth, w: innerWidth, h: innerHeight }; })()`);
+    check(`${platform} ${size}：打开得慢时底部提示「正在打开 <文件名>…」，长文件名折行，不撑出页面`, slow.text === `正在打开 ${LONG_IMAGE}…` && !slow.warn && slow.scroll <= slow.client && slow.left >= 0 && slow.right <= slow.w && slow.top >= 0 && slow.bottom <= slow.h, JSON.stringify(slow));
   }
 
   // 右键添加：点「添加到聊天」，写进内存草稿，底部出现「已添加到输入框」（普通样式）；失败改复制（这里没有第二个会话可失败，用换会话后的过期代替不了，失败由单元测试覆盖）。

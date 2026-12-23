@@ -1,5 +1,5 @@
 // HTML 字节的编码判定（设计第 27.2 节、第 28.5 节）：纯函数，不依赖 DOM。
-// 页内预览的 decodeHtmlBytes（view/html.mjs）和流式服务给 .html、.htm 写 content-type 的 charset（lib/media.mjs）都用这里，规则只定义一处。
+// 页内预览的 decodeHtmlBytes（view/html.mjs）用这里。
 
 // WHATWG 里映射到 replacement 的标签：TextDecoder 对它们抛 RangeError，和「认不出」分开处理：命中就停止扫描、按 UTF-8。
 const REPLACEMENT_LABELS = new Set(['iso-2022-kr', 'hz-gb-2312', 'csiso2022kr', 'iso-2022-cn', 'iso-2022-cn-ext', 'replacement']);

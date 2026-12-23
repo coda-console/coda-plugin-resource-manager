@@ -1,4 +1,4 @@
-// coda.open 按类别记忆打开方式、右键/长按切换、异常回退、单在途防竞态与越界外链拦截。
+// coda.open 按类别记忆预览方式、「预览方式」菜单、白板进 Artifacts、打开得慢和打不开的提示、单在途防竞态与越界外链拦截。
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, realpath, symlink, unlink, writeFile } from 'node:fs/promises';
@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { activate } from '../main.mjs';
 import { parseState } from '../view/model.mjs';
-import { fileUrl } from '../view/protocol.mjs';
+import { fileUrl, isBoard } from '../view/protocol.mjs';
 import { loadApp, loadFileApp, visible } from './support/dom.mjs';
 import { checkoutOf, deferred, fakeCoda, flush, tempDir, waitFor } from './support/fake.mjs';
+import { start as openFilePage } from './support/filepage.mjs';
 import { installParser } from './support/htmlparser.mjs';
+import { hitRows, selectedHits, type } from './support/searchhost.mjs';
 import { rowNamed } from './support/treehost.mjs';
 
 const timersOn = new WeakSet();
@@ -48,8 +50,8 @@ async function open(t, { roots = {}, coda = {}, state: initialState = undefined,
     }
     if (request.type === 'search') {
       const q = String(request.query ?? '').toLowerCase();
-      const hits = Object.keys(files).filter(name => name.toLowerCase().includes(q)).map(path => ({ path, kind: 'file' }));
-      return page.post({ type: 'searched', ...base, hits, truncated: false });
+      const results = Object.keys(files).filter(name => name.toLowerCase().includes(q)).map(path => ({ path, kind: 'file' }));
+      return page.post({ type: 'searched', ...base, results, stop: 'done', scanned: results.length, unreadable: 0 });
     }
     if (request.type === 'media') {
       const file = files[request.path];
@@ -90,6 +92,17 @@ const text = page => (page.preview.find(node => node.classList.contains('text'))
 const menuButtons = page => page.menu.find(node => node.tagName === 'BUTTON');
 const rightClick = (page, name) => row(page, name).dispatch('contextmenu', { clientX: 5, clientY: 6 });
 const choose = async (page, label) => { menuButtons(page).find(node => node.textContent === label).dispatch('click'); await flush(); };
+const escape = page => page.menu.dispatch('keydown', { key: 'Escape' });
+// 开着的行菜单里点进「预览方式」（假 DOM 里侧面板放不下，和 iPhone 一样切到下一层），返回里面的项，打勾的后面带 *；没有这一项返回 null。
+const enterWays = page => {
+  const item = menuButtons(page).find(node => node.textContent === '预览方式');
+  if (!item) return null;
+  item.dispatch('click');
+  return menuButtons(page).filter(node => node.getAttribute('role') === 'menuitemradio')
+    .map(node => node.textContent + (node.getAttribute('aria-checked') === 'true' ? '*' : ''));
+};
+const ways = (page, name) => { rightClick(page, name); const found = enterWays(page); escape(page); return found; };
+const pickWay = async (page, name, way) => { rightClick(page, name); enterWays(page); await choose(page, way); };
 
 const savedCoda = (...categories) => ({
   v: 1, seq: 1, hidden: false, sort: 'name', view: 'list',
@@ -101,14 +114,7 @@ const savedInline = (...categories) => ({ ...savedCoda(), openWith: Object.fromE
 // 根目录 /A 下的文件交给 coda.open 时应有的地址。
 const inA = (...names) => names.map(name => `file:///A/${name}`);
 const back = async page => { page.preview.find(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '返回')[0].dispatch('click'); await flush(); };
-// 行菜单里打开方式那一项的文字：反映当前会用哪种方式打开。
-const openLabels = (page, name) => {
-  rightClick(page, name);
-  const found = menuButtons(page).map(button => button.textContent).filter(label => label.startsWith('在'));
-  page.menu.dispatch('keydown', { key: 'Escape' });
-  return found;
-};
-const TO_CODA = ['在 Coda 中打开'], TO_INLINE = ['在资源管理器中打开'];
+const BY_CODA = ['Coda*', '资源管理器'], BY_INLINE = ['Coda', '资源管理器*'];
 
 test('初始默认逐类：图片（SVG 除外）和 PDF、Office、iWork 交给 Coda，SVG、HTML、Markdown、代码、音视频、3D 在页内', async t => {
   installParser(t);
@@ -122,7 +128,7 @@ test('初始默认逐类：图片（SVG 除外）和 PDF、Office、iWork 交给
     const { page, host } = await open(t, { roots });
     host.session('s1');
     await flush();
-    for (const [name, coda] of Object.entries(cases)) assert.deepEqual(openLabels(page, name), coda ? TO_INLINE : TO_CODA, name);
+    for (const [name, coda] of Object.entries(cases)) assert.deepEqual(ways(page, name), coda ? BY_CODA : BY_INLINE, name);
   }
 
   const roots = { '/A': { 'a.png': { text: 'png' }, 'r.pdf': { text: '%PDF' }, 'v.svg': { text: '<svg/>' }, 'h.html': { text: '<p>x</p>' }, 'm.md': { text: '# m' }, 'app.js': { text: 'x' } } };
@@ -147,20 +153,18 @@ test('SVG 单独记：给 SVG 换方式不影响别的图片，反过来也一�
   const first = await open(t, { roots, state: savedInline('image') });
   first.host.session('s1');
   await flush();
-  assert.deepEqual(openLabels(first.page, 'v.svg'), TO_CODA);
-  rightClick(first.page, 'v.svg');
-  await choose(first.page, '在 Coda 中打开');
+  assert.deepEqual(ways(first.page, 'v.svg'), BY_INLINE);
+  await pickWay(first.page, 'v.svg', 'Coda');
   first.tick(300);
   assert.deepEqual(first.host.opened, inA('v.svg'));
   assert.deepEqual(first.host.state.at(-1)?.openWith, { image: 'inline', svg: 'coda' });
-  assert.deepEqual(openLabels(first.page, 'a.png'), TO_CODA, '别的图片仍是记下的页内');
+  assert.deepEqual(ways(first.page, 'a.png'), BY_INLINE, '别的图片仍是记下的页内');
 
   const second = await open(t, { roots, state: savedCoda('svg') });
   second.host.session('s1');
   await flush();
-  assert.deepEqual(openLabels(second.page, 'a.png'), TO_INLINE, '别的图片照默认交给 Coda');
-  rightClick(second.page, 'a.png');
-  await choose(second.page, '在资源管理器中打开');
+  assert.deepEqual(ways(second.page, 'a.png'), BY_CODA, '别的图片照默认交给 Coda');
+  await pickWay(second.page, 'a.png', '资源管理器');
   second.tick(300);
   assert.deepEqual(second.host.state.at(-1)?.openWith, { image: 'inline', svg: 'coda' });
   await dbl(second.page, 'v.svg');
@@ -184,7 +188,7 @@ test('文件地址逐段编码：空格、中文、#、?、%', () => {
   assert.equal(fileUrl('/Users/a b/中文 #1?100%.txt'), 'file:///Users/a%20b/%E4%B8%AD%E6%96%87%20%231%3F100%25.txt');
 });
 
-test('用户在行菜单选过「在资源管理器中打开」的文档类，仍按记下的走页内预览', async t => {
+test('用户在行菜单选过「资源管理器」的文档类，仍按记下的走页内预览', async t => {
   const { page, host } = await open(t, { roots: { '/A': { 'report.pdf': { text: '%PDF', kind: 'binary' } } }, state: savedInline('document') });
   host.session('s1');
   await flush();
@@ -193,7 +197,7 @@ test('用户在行菜单选过「在资源管理器中打开」的文档类，�
   assert.equal(visible(page.preview), true);
 });
 
-test('rtf 跟 text 类的记忆走：document 类记了「在 Coda 中打开」不影响 rtf，text 类记了就影响', async t => {
+test('rtf 跟 text 类的记忆走：document 类记了 Coda 不影响 rtf，text 类记了就影响', async t => {
   const roots = { '/A': { 'note.rtf': { text: '{\\rtf1 hi}' } } };
   const viaDocument = await open(t, { roots, state: savedCoda('document') });
   viaDocument.host.session('s1');
@@ -211,7 +215,7 @@ test('rtf 跟 text 类的记忆走：document 类记了「在 Coda 中打开」�
   assert.equal(visible(viaText.page.preview), false);
 });
 
-test('text 类记了「在 Coda 中打开」：未知扩展名、mkv 和故意排除的 .ts 不能交给 Coda，仍在页内打开、不发 coda.open；html 是自己的类别，不受 text 的记忆影响，右键切换后才走 Coda', async t => {
+test('text 类记了 Coda：未知扩展名、mkv 和故意排除的 .ts 不能交给 Coda，仍在页内打开、不发 coda.open；html 是自己的类别，不受 text 的记忆影响，右键切换后才走 Coda', async t => {
   installParser(t);
   const roots = { '/A': { 'a.xyz': { text: 'abc' }, 'v.mkv': { text: 'x', kind: 'binary' }, 'm.ts': { text: 'let a;' }, 'page.html': { text: '<p>网页</p>' } } };
   const { page, host, tick } = await open(t, { roots, state: savedCoda('text') });
@@ -223,22 +227,21 @@ test('text 类记了「在 Coda 中打开」：未知扩展名、mkv 和故意�
     assert.deepEqual(host.opened, [], name);
     assert.equal(visible(page.preview), true, name);
     await back(page);
-    assert.deepEqual(openLabels(page, name), [], `${name} 行菜单没有切换项`);
+    assert.equal(ways(page, name), null, `${name} 行菜单没有「预览方式」`);
   }
 
   await dbl(page, 'page.html');
   assert.deepEqual(host.opened, [], 'html 默认页内，和 text 类的记忆无关');
   assert.equal(text(page), '网页');
   await back(page);
-  rightClick(page, 'page.html');
-  await choose(page, '在 Coda 中打开');
+  await pickWay(page, 'page.html', 'Coda');
   tick(300);
   assert.deepEqual(host.opened, inA('page.html'));
   assert.equal(host.state.at(-1)?.openWith?.html, 'coda', '按 html 类别记住');
   assert.equal(host.state.at(-1)?.openWith?.text, 'coda', 'text 类的记忆没动');
 });
 
-test('右键「在 Coda 中打开」立即用 Coda 打开并按类别记住默认习惯，反向选「在资源管理器中打开」可切回', async t => {
+test('「预览方式」选 Coda 立即用 Coda 打开并按类别记住，反向选「资源管理器」可切回', async t => {
   const roots = {
     '/work/my repo': {
       'report #1.pdf': { text: '%PDF', kind: 'binary' },
@@ -251,10 +254,9 @@ test('右键「在 Coda 中打开」立即用 Coda 打开并按类别记住默�
   host.session('s1', { state: 'ready', path: '/work/my repo' });
   await flush();
 
-  // 用户记下的是页内预览：右键菜单显示「在 Coda 中打开」
-  rightClick(page, 'report #1.pdf');
-  assert.ok(menuButtons(page).some(b => b.textContent === '在 Coda 中打开'));
-  await choose(page, '在 Coda 中打开');
+  // 用户记下的是页内预览：「资源管理器」打勾
+  assert.deepEqual(ways(page, 'report #1.pdf'), BY_INLINE);
+  await pickWay(page, 'report #1.pdf', 'Coda');
   tick(300);
 
   assert.deepEqual(host.opened, ['file:///work/my%20repo/report%20%231.pdf']);
@@ -279,16 +281,15 @@ test('右键「在 Coda 中打开」立即用 Coda 打开并按类别记住默�
   page.preview.find(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '返回')[0].dispatch('click');
   await flush();
 
-  // 反向切换：此时右键 .docx 应显示「在资源管理器中打开」
-  rightClick(page, 'spec 中文.docx');
-  assert.ok(menuButtons(page).some(b => b.textContent === '在资源管理器中打开'));
-  await choose(page, '在资源管理器中打开');
+  // 反向切换：此时 .docx 勾的是 Coda
+  assert.deepEqual(ways(page, 'spec 中文.docx'), BY_CODA);
+  await pickWay(page, 'spec 中文.docx', '资源管理器');
   tick(300);
   assert.equal(visible(page.preview), true);
   assert.equal(host.state.at(-1)?.openWith?.document, 'inline', '按类别切回 document=inline');
 });
 
-test('同类别连续打开回归：README、Dockerfile、Makefile、.gitignore 跟随 text 偏好，article.mdx 跟随 markdown 偏好且均有切换项', async t => {
+test('同类别连续打开回归：README、Dockerfile、Makefile、.gitignore 跟随 text 偏好，article.mdx 跟随 markdown 偏好且均有「预览方式」', async t => {
   const roots = {
     '/A': {
       'example.txt': { text: 'ex' },
@@ -304,21 +305,17 @@ test('同类别连续打开回归：README、Dockerfile、Makefile、.gitignore 
   host.session('s1');
   await flush();
 
-  // 对 example.txt 选「在 Coda 中打开」→ 同属 text 的无后缀/点文件均自动跟随且菜单有「在资源管理器中打开」
-  rightClick(page, 'example.txt');
-  await choose(page, '在 Coda 中打开');
+  // 对 example.txt 选 Coda → 同属 text 的无后缀/点文件均自动跟随且勾着 Coda
+  await pickWay(page, 'example.txt', 'Coda');
   for (const name of ['README', 'Dockerfile', 'Makefile', '.gitignore']) {
-    rightClick(page, name);
-    assert.ok(menuButtons(page).some(b => b.textContent === '在资源管理器中打开'), `${name} 应有切换项`);
+    assert.deepEqual(ways(page, name), BY_CODA, name);
     await dbl(page, name);
   }
   assert.deepEqual(host.opened, inA('example.txt', 'README', 'Dockerfile', 'Makefile', '.gitignore'));
 
-  // 对 README.md 选「在 Coda 中打开」→ 同属 markdown 的 article.mdx 自动跟随且有切换项
-  rightClick(page, 'README.md');
-  await choose(page, '在 Coda 中打开');
-  rightClick(page, 'article.mdx');
-  assert.ok(menuButtons(page).some(b => b.textContent === '在资源管理器中打开'), 'article.mdx 应归为 markdown 且有切换项');
+  // 对 README.md 选 Coda → 同属 markdown 的 article.mdx 自动跟随
+  await pickWay(page, 'README.md', 'Coda');
+  assert.deepEqual(ways(page, 'article.mdx'), BY_CODA, 'article.mdx 应归为 markdown');
   await dbl(page, 'article.mdx');
   assert.equal(host.opened.at(-1), 'file:///A/article.mdx');
 });
@@ -331,8 +328,7 @@ test('跨会话与重建页面连贯回归：会话 A 经菜单设定偏好后�
   const first = await open(t, { roots, state: savedInline('document') });
   first.host.session('sA', { state: 'ready', path: '/A' });
   await flush();
-  rightClick(first.page, 'report.pdf');
-  await choose(first.page, '在 Coda 中打开');
+  await pickWay(first.page, 'report.pdf', 'Coda');
   first.tick(300);
   const persisted = first.host.state.at(-1);
   assert.ok(persisted, '会话 A 应写出持久化状态');
@@ -579,7 +575,7 @@ test('防竞态：coda.open 期间根目录变更，晚到失败不回退到页�
   assert.equal(visible(page.preview), false, '根目录切换后旧失败不回退');
 });
 
-test('iPhone 长按「在 Coda 中打开」立即打开并记住偏好，后续轻点同类别文件自动跟随', async t => {
+test('iPhone 长按「预览方式」选 Coda 立即打开并记住偏好，后续轻点同类别文件自动跟随', async t => {
   const roots = { '/A': { 'a.pdf': { text: '%PDF' }, 'b.docx': { text: 'PK' }, 'c.md': { text: '# md' } } };
   const { page, host, tick } = await open(t, { roots, platform: 'ios', state: savedInline('document') });
   host.session('s1');
@@ -589,8 +585,9 @@ test('iPhone 长按「在 Coda 中打开」立即打开并记住偏好，后续�
   tick(500);
   row(page, 'a.pdf').dispatch('pointerup', { pointerId: 1, isPrimary: true, clientX: 5, clientY: 6 });
   row(page, 'a.pdf').dispatch('click');
-  assert.ok(menuButtons(page).some(b => b.textContent === '在 Coda 中打开'));
-  await choose(page, '在 Coda 中打开');
+  assert.equal(menuButtons(page)[0].textContent, '预览方式', 'iPhone 在最前面');
+  assert.deepEqual(enterWays(page), BY_INLINE);
+  await choose(page, 'Coda');
   tick(300);
 
   // 同类别 b.docx 轻点自动走 Coda，不同类别 c.md 仍走页内预览
@@ -717,14 +714,14 @@ test('独立 file 视图不调 coda.open，打开 Markdown/PDF 仍走页内预�
 
 // ---- HTML ----
 
-test('HTML 默认在页内（.html、.htm、.xhtml），行菜单是「在 Coda 中打开」', async t => {
+test('HTML 默认在页内（.html、.htm、.xhtml），「预览方式」勾着资源管理器', async t => {
   installParser(t);
   const roots = { '/A': { 'a.html': { text: '<p>甲</p>' }, 'b.htm': { text: '<p>乙</p>' }, 'c.xhtml': { text: '<p>丙</p>' }, 'D.HTML': { text: '<p>丁</p>' } } };
   const { page, host } = await open(t, { roots });
   host.session('s1');
   await flush();
   for (const [name, body] of [['a.html', '甲'], ['b.htm', '乙'], ['c.xhtml', '丙'], ['D.HTML', '丁']]) {
-    assert.deepEqual(openLabels(page, name), TO_CODA, name);
+    assert.deepEqual(ways(page, name), BY_INLINE, name);
     await dbl(page, name);
     assert.equal(text(page), body, name);
     await back(page);
@@ -757,4 +754,318 @@ test('记了 Coda 的 html 在 coda.open 失败时静默退回页内预览', asy
   assert.equal(visible(page.preview), true);
   assert.equal(text(page), '退路');
   assert.equal(page.hint.textContent, '');
+});
+
+// ---- 「预览方式」菜单 ----
+
+const cellNamed = (page, name) => page.grid.find(node => node.classList.contains('gi') && node.textContent.includes(name))[0];
+const BOARD_WAYS = ['Artifacts*', 'Coda', '资源管理器'];
+const labels = page => menuButtons(page).map(node => node.textContent);
+
+test('「预览方式」：PNG、PDF、SVG、HTML、Markdown、代码、白板各有哪几项、勾哪项；.ts、.zip、.mkv、文件夹没有', async t => {
+  for (const cases of [
+    { 'a.png': BY_CODA, 'r.pdf': BY_CODA, 'v.svg': BY_INLINE, 'h.html': BY_INLINE, 'm.md': BY_INLINE, 'app.js': BY_INLINE },
+    { '草图.board.json': BOARD_WAYS, 'm.ts': null, 'z.zip': null, 'v.mkv': null, 'dir/x.txt': null },
+  ]) {
+    const roots = { '/A': Object.fromEntries(Object.keys(cases).map(name => [name, { text: 'x' }])) };
+    const { page, host } = await open(t, { roots });
+    host.session('s1');
+    await flush();
+    for (const [name, expected] of Object.entries(cases)) assert.deepEqual(ways(page, name.split('/')[0]), expected, name);
+  }
+});
+
+test('「预览方式」：宿主没有 coda.open 时没有这一项，点白板在页内当文本看', async t => {
+  const { page, host } = await open(t, { roots: { '/A': { 'a.png': { text: 'png' }, 'a.board.json': { text: '{}' } } }, coda: { open: undefined } });
+  host.session('s1');
+  await flush();
+  for (const name of ['a.png', 'a.board.json']) assert.equal(ways(page, name), null, name);
+  await dbl(page, 'a.board.json');
+  assert.equal(text(page), '{}');
+});
+
+test('「预览方式」在目录树、图标视图、搜索结果和 iPhone 上都有：Mac 在「打开」后面，iPhone 在最前面', async t => {
+  const roots = { '/A': { 'a.png': { text: 'png' }, 'a.board.json': { text: '{}' } } };
+  for (const platform of ['mac', 'ios']) {
+    const at = platform === 'mac' ? 1 : 0;
+    for (const view of ['list', 'icons']) {
+      const { page, host } = await open(t, { roots, platform, state: { ...savedCoda(), view } });
+      host.session('s1');
+      await flush();
+      (view === 'icons' ? cellNamed(page, 'a.png') : row(page, 'a.png')).dispatch('contextmenu', { clientX: 5, clientY: 6 });
+      assert.equal(labels(page)[at], '预览方式', `${platform} ${view}`);
+      assert.deepEqual(enterWays(page), BY_CODA, `${platform} ${view}`);
+      escape(page);
+    }
+    const { page, host, tick } = await open(t, { roots, platform });
+    host.session('s1');
+    await flush();
+    type(page, 'board');
+    tick(300);
+    await flush();
+    const [found] = hitRows(page);
+    found.dispatch('contextmenu', { clientX: 5, clientY: 6 });
+    assert.equal(labels(page)[at], '预览方式', `${platform} 搜索结果`);
+    assert.deepEqual(enterWays(page), BOARD_WAYS, `${platform} 搜索结果`);
+    await choose(page, 'Coda');
+    assert.deepEqual(host.opened, inA('a.board.json'));
+    assert.deepEqual(selectedHits(page), ['a.board.json'], '选中那一行');
+  }
+});
+
+test('Mac 放得下时「预览方式」的单选项在侧面板里弹出', async t => {
+  const { page, host } = await open(t, { roots: { '/A': { 'a.board.json': { text: '{}' } } } });
+  host.session('s1');
+  await flush();
+  page.menu.getBoundingClientRect = () => ({ left: 200, top: 4, right: 300, bottom: 124, width: 100, height: 120 });
+  rightClick(page, 'a.board.json');
+  menuButtons(page).find(node => node.textContent === '预览方式').dispatch('click');
+  assert.equal(visible(page.submenu), true);
+  assert.deepEqual(page.submenu.find(node => node.tagName === 'BUTTON').map(node => [node.textContent, node.getAttribute('role'), node.getAttribute('aria-checked')]),
+    [['Artifacts', 'menuitemradio', 'true'], ['Coda', 'menuitemradio', 'false'], ['资源管理器', 'menuitemradio', 'false']]);
+});
+
+// ---- 白板 ----
+
+test('白板认法：名字以 .board.json 结尾且前面有字，区分大小写', async t => {
+  for (const [path, board] of [['a.board.json', true], ['dir/中 文.board.json', true], ['.board.json', false], ['dir/.board.json', false], ['board.json', false], ['x.BOARD.json', false], ['a.board.jsonc', false]]) {
+    assert.equal(isBoard(path), board, path);
+  }
+  const names = ['.board.json', 'board.json', 'x.BOARD.json'];
+  const { page, host } = await open(t, { roots: { '/A': Object.fromEntries(names.map(name => [name, { text: '{}' }])) } });
+  host.session('s1');
+  await flush();
+  for (const name of names) {
+    assert.deepEqual(ways(page, name), BY_INLINE, name);
+    await dbl(page, name);
+    assert.equal(visible(page.preview), true, name);
+    await back(page);
+  }
+  assert.deepEqual(host.opened, []);
+});
+
+test('点白板交给 Artifacts：绝对路径原样给（中文、空格不编码），成功后没有提示也不进页内预览', async t => {
+  const { page, host, tick } = await open(t, { roots: { '/work/my repo': { '中文 白板 #1.board.json': { text: '{}' } } }, state: savedCoda('text') });
+  host.session('s1', { state: 'ready', path: '/work/my repo' });
+  await flush();
+  assert.deepEqual(ways(page, '中文 白板 #1.board.json'), BOARD_WAYS, '「文本」类记了 Coda，白板仍勾 Artifacts');
+  await dbl(page, '中文 白板 #1.board.json');
+  assert.deepEqual(host.opened, [{ plugin: 'coda-artifacts', view: 'board', args: { path: '/work/my repo/中文 白板 #1.board.json' } }]);
+  tick(400);
+  assert.equal(visible(page.preview), false);
+  assert.equal(visible(page.hint), false);
+});
+
+test('白板不看「文本」类记了什么：记了页内也进 Artifacts', async t => {
+  const { page, host } = await open(t, { roots: { '/A': { 'a.board.json': { text: '{}' } } }, state: savedInline('text') });
+  host.session('s1');
+  await flush();
+  await dbl(page, 'a.board.json');
+  assert.deepEqual(host.opened, [{ plugin: 'coda-artifacts', view: 'board', args: { path: '/A/a.board.json' } }]);
+});
+
+test('白板在菜单里选了别的只管这一次：保存的方式不变，再点还是 Artifacts', async t => {
+  const board = { plugin: 'coda-artifacts', view: 'board', args: { path: '/A/a.board.json' } };
+  const { page, host, tick } = await open(t, { roots: { '/A': { 'a.board.json': { text: '{}' }, 'b.txt': { text: 'b' } } }, state: savedInline('image') });
+  host.session('s1');
+  await flush();
+  tick(300);
+  const before = host.state.at(-1);
+  assert.ok(before, '已经存过一次');
+  await pickWay(page, 'a.board.json', 'Coda');
+  tick(300);
+  assert.deepEqual(host.opened, inA('a.board.json'));
+  assert.deepEqual(host.state.at(-1), before, '保存的状态一个字没变');
+  await dbl(page, 'a.board.json');
+  assert.deepEqual(host.opened.at(-1), board);
+
+  await pickWay(page, 'a.board.json', '资源管理器');
+  assert.equal(text(page), '{}');
+  tick(300);
+  assert.deepEqual(host.state.at(-1).openWith, { image: 'inline' });
+  assert.deepEqual(ways(page, 'b.txt'), BY_INLINE, '没有写进「文本」那一类');
+  await back(page);
+  await dbl(page, 'a.board.json');
+  assert.deepEqual(host.opened.at(-1), board);
+  await pickWay(page, 'a.board.json', 'Artifacts');
+  assert.deepEqual(host.opened.at(-1), board);
+});
+
+test('内容是二进制的白板按「用 Coda 预览」：同样不写进「文本」那一类', async t => {
+  const { page, host, tick } = await open(t, { roots: { '/A': { 'a.board.json': { text: 'x', kind: 'binary' } } } });
+  host.session('s1');
+  await flush();
+  await pickWay(page, 'a.board.json', '资源管理器');
+  page.preview.find(node => node.tagName === 'BUTTON' && node.textContent === '用 Coda 预览')[0].dispatch('click');
+  await flush();
+  tick(300);
+  assert.deepEqual(host.opened, inA('a.board.json'));
+  assert.deepEqual(host.state.at(-1).openWith, {});
+});
+
+test('Artifacts 打不开（异步拒绝和同步抛出）：退回页内当文本看，提示原因', async t => {
+  for (const fail of [() => Promise.reject(new Error('没有这个插件')), () => { throw new Error('没有这个插件'); }]) {
+    const { page, host } = await open(t, { roots: { '/A': { 'a.board.json': { text: '{"a":1}' } } }, coda: { open: fail } });
+    host.session('s1');
+    await flush();
+    await dbl(page, 'a.board.json');
+    assert.equal(text(page), '{"a":1}');
+    assert.equal(visible(page.hint), true);
+    assert.equal(page.hint.textContent, '没能用 Artifacts 打开：没有这个插件');
+  }
+});
+
+// ---- 打不开 ----
+
+test('菜单里刚选的 Coda 打不开：退回页内并提示原因', async t => {
+  const { page, host } = await open(t, { roots: { '/A': { 'm.md': { text: '# 正文' } } }, coda: { open: () => Promise.reject(new Error('太大')) } });
+  host.session('s1');
+  await flush();
+  await pickWay(page, 'm.md', 'Coda');
+  assert.equal(text(page), '正文');
+  assert.equal(visible(page.hint), true);
+  assert.equal(page.hint.textContent, 'Coda 打不开：太大');
+});
+
+test('默认方式在途时又在菜单里选了同一种：不重开，失败时按刚选的提示', async t => {
+  const first = deferred(), calls = [];
+  const { page, host } = await open(t, { roots: { '/A': { 'a.png': { text: 'png' } } }, coda: { open: target => { calls.push(target); return first.promise; } } });
+  host.session('s1');
+  await flush();
+  await dbl(page, 'a.png');
+  await pickWay(page, 'a.png', 'Coda');
+  first.reject(new Error('太大'));
+  await flush();
+  assert.deepEqual(calls, inA('a.png'));
+  assert.equal(page.hint.textContent, 'Coda 打不开：太大');
+});
+
+// ---- 打开得慢 ----
+
+async function slow(t, { platform = 'mac' } = {}) {
+  const gates = [];
+  const roots = { '/A': { 'a.png': { text: 'a' }, 'b.pdf': { text: 'b' }, 'm.md': { text: '# m' } }, '/B': {} };
+  const ctx = await open(t, { roots, platform, coda: { open: () => { const gate = deferred(); gates.push(gate); return gate.promise; } } });
+  ctx.host.session('s1');
+  await flush();
+  return { ...ctx, gates };
+}
+const tap = async (page, name) => { row(page, name).dispatch('click'); await flush(); };
+const shownHint = page => (visible(page.hint) ? page.hint.textContent : null);
+
+test('满 400 毫秒还没打开才提示「正在打开 <文件名>…」（普通样式），成功、失败后收起', async t => {
+  const { page, gates, tick } = await slow(t);
+  await dbl(page, 'a.png');
+  tick(399);
+  assert.equal(shownHint(page), null);
+  tick(1);
+  assert.equal(shownHint(page), '正在打开 a.png…');
+  assert.equal(page.hint.classList.contains('warn'), false);
+  tick(60_000);
+  assert.equal(shownHint(page), '正在打开 a.png…', '一直留到有结果');
+  gates[0].resolve();
+  await flush();
+  assert.equal(shownHint(page), null);
+
+  await dbl(page, 'b.pdf');
+  tick(400);
+  assert.equal(shownHint(page), '正在打开 b.pdf…');
+  gates[1].reject(new Error('太大'));
+  await flush();
+  assert.equal(shownHint(page), null, '默认方式失败静默：只收掉自己这条');
+
+  await dbl(page, 'a.png');
+  gates[2].resolve();
+  await flush();
+  tick(400);
+  assert.equal(shownHint(page), null, '快的不提示');
+});
+
+test('慢的提示：被新的盖掉、作废后收起；排队的时间算在内', async t => {
+  const { page, host, gates, tick } = await slow(t);
+  await dbl(page, 'a.png');
+  tick(400);
+  await dbl(page, 'b.pdf'); // 盖掉：b 排在 a 后面
+  assert.equal(shownHint(page), null);
+  tick(399);
+  assert.equal(shownHint(page), null);
+  tick(1);
+  assert.equal(shownHint(page), '正在打开 b.pdf…', '从点的那一下算起，还在排队也提示');
+  assert.equal(gates.length, 1, 'b 还没轮到');
+  await dbl(page, 'm.md'); // 页内打开：作废
+  assert.equal(shownHint(page), null);
+
+  await dbl(page, 'a.png');
+  tick(400);
+  host.setRoot('ready', '/B'); // 换根目录：作废
+  await flush();
+  assert.equal(shownHint(page), null);
+});
+
+test('慢的提示只收自己这一条：中途换成别的提示时不动它', async t => {
+  const { page, host, gates, tick } = await slow(t);
+  await dbl(page, 'a.png');
+  tick(400);
+  rightClick(page, 'm.md');
+  await choose(page, '添加到聊天');
+  const request = host.sent.find(message => message.type === 'add_text');
+  page.post({ type: 'added', generation: request.generation, requestId: request.requestId });
+  await flush();
+  assert.equal(shownHint(page), '已添加到输入框');
+  gates[0].resolve();
+  await flush();
+  assert.equal(shownHint(page), '已添加到输入框');
+});
+
+// ---- 在途时再点同一个 ----
+
+test('在途时再点同一个文件不重开（两端），慢的提示从第一下算起', async t => {
+  for (const platform of ['mac', 'ios']) {
+    const { page, gates, tick } = await slow(t, { platform });
+    const click = platform === 'ios' ? tap : dbl;
+    await click(page, 'a.png');
+    tick(300);
+    await click(page, 'a.png');
+    tick(100);
+    assert.equal(shownHint(page), '正在打开 a.png…', platform);
+    gates[0].resolve();
+    await flush();
+    assert.equal(gates.length, 1, platform);
+    await click(page, 'a.png');
+    assert.equal(gates.length, 2, `${platform}：有结果之后再点照常打开`);
+  }
+});
+
+test('在途的那次作废之后再点同一个文件，照常当新的', async t => {
+  const { page, gates } = await slow(t);
+  await dbl(page, 'a.png');
+  await dbl(page, 'm.md'); // 页内打开：a.png 那次作废
+  await back(page);
+  await dbl(page, 'a.png');
+  gates[0].resolve();
+  await flush();
+  assert.equal(gates.length, 2);
+});
+
+test('独立窗口：打开得慢同样提示；在途时再按不重开、提示留着；失败写「Coda 打不开」', async t => {
+  const gates = [];
+  const { page } = await openFilePage(t, { path: 'a.bin.pdf', files: { 'a.bin.pdf': { kind: 'binary', text: '%PDF' } }, coda: { open: () => { const gate = deferred(); gates.push(gate); return gate.promise; } } });
+  const press = async () => { page.preview.find(node => node.tagName === 'BUTTON' && node.textContent === '用 Coda 预览')[0].dispatch('click'); await flush(); };
+  await press();
+  t.mock.timers.tick(399);
+  assert.equal(shownHint(page), null);
+  t.mock.timers.tick(1);
+  assert.equal(shownHint(page), '正在打开 a.bin.pdf…');
+  await press();
+  assert.equal(shownHint(page), '正在打开 a.bin.pdf…');
+  gates[0].reject(new Error('太大'));
+  await flush();
+  assert.equal(gates.length, 1);
+  assert.equal(shownHint(page), 'Coda 打不开：太大');
+  await press();
+  assert.equal(shownHint(page), null, '重按时收掉上一次的失败提示');
+  t.mock.timers.tick(400);
+  gates[1].resolve();
+  await flush();
+  assert.equal(shownHint(page), null);
 });

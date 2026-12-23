@@ -96,6 +96,8 @@ export const OpenCategory = Object.freeze({
   TEXT: 'text', // 代码、纯文本及其他文件
 });
 export const OpenWith = Object.freeze({ INLINE: 'inline', CODA: 'coda' });
+// 白板：名字以 .board.json 结尾且前面有字，区分大小写（Coda Artifacts 同样区分）。
+export const isBoard = path => /[^/]\.board\.json$/.test(path);
 const HTML_EXTS = new Set(['html', 'htm', 'xhtml']);
 const DOCUMENT_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pages', 'numbers', 'key']);
 // 按文本认得的扩展名（mtl 是 obj 的材质文件，本身是文本）。其中在下面 CODA_REFUSED 里的仍然不交给 Coda。
@@ -155,7 +157,7 @@ export function servedType(name) {
   return Object.hasOwn(COMPANION_TYPES, ext) ? COMPANION_TYPES[ext] : null;
 }
 
-// 能不能交给 Coda 打开（行菜单的切换项、「不预览」页的按钮、独立窗口的退路、默认和记下的打开方式），和流式服务供应什么无关。
+// 能不能交给 Coda 打开（行菜单的「预览方式」、「不预览」页的按钮、独立窗口的退路、默认和记下的打开方式），和流式服务供应什么无关。
 // 能放的音视频、图片、3D、文档、Markdown、HTML、按扩展名或文件名认得的文本都行，CODA_REFUSED 里的除外。宿主有没有 coda.open、根目录是否就绪由各页面自己查。
 export function canOpenInCoda(name) {
   const ext = extensionOf(name);

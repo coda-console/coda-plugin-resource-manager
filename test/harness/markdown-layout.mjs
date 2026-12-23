@@ -1,6 +1,6 @@
 // 开发用：无头 Chrome（不是 WKWebView）量 Markdown 预览的真实布局，不是产品代码。自己起 harness 服务和临时目录，用完删掉。
 // 量的是：宽窗口下 .md 的宽度等于预览正文区的宽度（Mac 窗口、Mac 侧栏、iPhone），iPhone 底部安全区只留一份，
-// iPhone 上 Markdown 代码块和代码预览同一字号，不预览提示里有「在 Coda 中打开」。
+// iPhone 上 Markdown 代码块和代码预览同一字号，不预览提示里有「用 Coda 预览」。
 // 用法：node test/harness/markdown-layout.mjs [Chrome 的路径]；任何一条不符，退出码非 0。
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -90,7 +90,7 @@ try {
   // 3. 不预览提示里的按钮
   await go('file', 760, 560, 'mac', 'session=A&path=report.pdf');
   await until(`document.querySelector('.empty')`, '提示出现');
-  check('Mac 独立窗口：「二进制文件，不预览」下有「在 Coda 中打开」', await evaluate(`document.querySelector('.empty').textContent.includes('二进制文件，不预览') && [...document.querySelectorAll('.empty button.link')].some(b => b.textContent === '在 Coda 中打开')`));
+  check('Mac 独立窗口：「二进制文件，不预览」下有「用 Coda 预览」', await evaluate(`document.querySelector('.empty').textContent.includes('二进制文件，不预览') && [...document.querySelectorAll('.empty button.link')].some(b => b.textContent === '用 Coda 预览')`));
 } catch (error) {
   console.error(error);
   failed++;

@@ -15,7 +15,7 @@ import { Model, STATE_LIMIT, View, noticeText, parseState, putSession, trimState
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { mountPress, onMotionChange, reducedMotion } from './press.mjs';
-import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, openCategoryOf } from './protocol.mjs';
+import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
 import { createRestore, createTrail } from './restore.mjs';
 import { createSearch } from './search.mjs';
 import { mountSearchbar } from './searchbar.mjs';
@@ -139,7 +139,7 @@ function clearSearch() {
 const preview = mountPreview($('preview'), {
   read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
   media: path => conn.link.call('media', { path }),
-  canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单的「在 Coda 中打开」
+  canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单「预览方式」里选 Coda
   // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
   back: isIOS ? null : closePreview,
@@ -186,12 +186,20 @@ function openInView(path) {
 }
 // 两端都在页内打开：model.openFile 设 selected 和 opened，经 onChange 切到预览。iPhone 触屏没有键盘焦点，不交焦点；
 // 快速两次轻点：第一次已切到预览，目录树 .off 不接指针事件，第二次落不到条目上。
-// 交给 Coda 打开走 external.mjs 的单在途串行队列（和独立窗口共用）：
-// 换会话、根目录变化、切目录、打开属性页、改开页内文件、关预览时作废，防止旧操作晚完成或晚失败覆盖新状态；失败静默退回页内预览。
+// 交给 Coda 或 Artifacts 打开走 external.mjs 的单在途串行队列（和独立窗口共用）：
+// 换会话、根目录变化、切目录、打开属性页、改开页内文件、关预览时作废，防止旧操作晚完成或晚失败覆盖新状态。
+// 失败退回页内预览：按默认或记下的方式交给 Coda 的不提示，用户刚选的和白板进 Artifacts 的提示原因。
+const ARTIFACTS = 'artifacts'; // 白板的去向；不进保存状态，记下来的只有 OpenWith 那两种
 const external = createExternalOpener({
+  hint,
   address: path => conn.link.call(Type.ADDRESS, { path }),
-  open: path => coda.open(fileUrl(path)),
-  fallback: ({ path, select }) => { if (model.ready) openInline(path, { select }); },
+  open: (path, { target }) => coda.open(target === ARTIFACTS ? { plugin: 'coda-artifacts', view: 'board', args: { path } } : fileUrl(path)),
+  fallback: ({ path, select, target, chosen }, error) => {
+    if (!model.ready) return;
+    openInline(path, { select });
+    const failed = target === ARTIFACTS ? '没能用 Artifacts 打开' : chosen ? 'Coda 打不开' : null;
+    if (failed) hint.show(`${failed}：${error?.message ?? '未知原因'}`);
+  },
 });
 const cancelExternal = external.cancel;
 function openInline(path, { select = true } = {}) {
@@ -204,23 +212,26 @@ const CODA_BY_DEFAULT = new Set([OpenCategory.IMAGE, OpenCategory.DOCUMENT]);
 const defaultOpenWith = path => (CODA_BY_DEFAULT.has(openCategoryOf(path)) ? OpenWith.CODA : OpenWith.INLINE);
 const openModeOf = path => (persisted.openWith[openCategoryOf(path)] ?? defaultOpenWith(path)) === OpenWith.CODA ? OpenWith.CODA : OpenWith.INLINE;
 const canOpenExternal = path => typeof coda.open === 'function' && model.ready && Boolean(model.root?.path) && canOpenInCoda(path);
-// 打开文件的统一入口（目录树、图标视图和搜索结果）：按该类别当前默认习惯决定走 Coda 还是页内预览；
-// 走 coda.open 时复用单在途串行队列，失败静默退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
-// select 为假（搜索结果）时走页内预览只设预览，不改 model.selected。
-function openFile(path, { select = true, via = null } = {}) {
-  const target = via ?? openModeOf(path);
-  if (target === OpenWith.CODA && canOpenExternal(path)) {
-    external.request({ path, select });
+// 点一下会用的方式：白板永远进 Artifacts，别的按类别。
+const wayOf = path => (isBoard(path) ? ARTIFACTS : openModeOf(path));
+// 打开文件的统一入口（目录树、图标视图和搜索结果）。
+// 走 coda.open 时复用单在途串行队列，失败退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
+// select 为假（搜索结果）时走页内预览只设预览，不改 model.selected。chosen：这次的方式是用户刚选的。
+function openFile(path, { select = true, via = wayOf(path), chosen = false } = {}) {
+  if (via !== OpenWith.INLINE && canOpenExternal(path)) {
+    external.request({ path, select, target: via, chosen });
     return;
   }
   cancelExternal();
   openInline(path, { select });
 }
-// 经行菜单显式切换打开方式：立即用所选方式打开，并记住该类别的默认打开习惯（持久化保存，后续双击/轻点自动跟随）。
+// 用户选了预览方式：立即用它打开，并按类别记住（之后双击、轻点照用）；白板只管这一次，什么都不记。
 function openFileAs(path, mode, { select = true } = {}) {
-  persisted.openWith[openCategoryOf(path)] = mode;
-  queueSave();
-  openFile(path, { select, via: mode });
+  if (!isBoard(path)) {
+    persisted.openWith[openCategoryOf(path)] = mode;
+    queueSave();
+  }
+  openFile(path, { select, via: mode, chosen: true });
 }
 
 // ---- 渲染：同一批变化合并成一次 ----
@@ -258,7 +269,7 @@ function mouseSelect(path) {
 // 预览头部的返回和预览里的 ⌘↑ 是同一个动作：opened 清掉，selected 留着。
 function closePreview() {
   backPressed = true;
-  cancelExternal(); // 预览里发起的「在 Coda 中打开」随预览作废：之后失败也不能把它弹回来
+  cancelExternal(); // 预览里发起的「用 Coda 预览」随预览作废：之后失败也不能把它弹回来
   model.closeFile();
 }
 // 用户点了预览头部的返回：render 据此决定焦点要不要交给浏览区，别的模式变化不动焦点。
@@ -547,23 +558,23 @@ preview.onScroll(menu.hide);
 // ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
 // 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有复制路径和属性。
-// 行菜单里的打开方式切换项（目录树、图标视图、搜索结果共用）：仅对能交给 Coda 打开的普通文件显示。
-function altOpenItem(row, { select = true } = {}) {
+// 行菜单里的「预览方式」（目录树、图标视图、搜索结果共用）：只给能交给 Coda 打开的普通文件。单选，勾的是点一下会用的那种。
+function previewWayItem(row, { select }) {
   if (row.kind !== EntryKind.FILE || !canOpenExternal(row.path)) return [];
-  const next = openModeOf(row.path) === OpenWith.CODA ? OpenWith.INLINE : OpenWith.CODA;
-  const label = next === OpenWith.CODA ? '在 Coda 中打开' : '在资源管理器中打开';
-  return [{ label, run: taken(() => {
+  const ways = [...(isBoard(row.path) ? [[ARTIFACTS, 'Artifacts']] : []), [OpenWith.CODA, 'Coda'], [OpenWith.INLINE, '资源管理器']];
+  const current = wayOf(row.path);
+  return [{ label: '预览方式', submenu: { items: ways.map(([way, label]) => ({ label, radio: true, checked: way === current, run: taken(() => {
     if (!select && search.select(row.path)) hits.select();
-    openFileAs(row.path, next, { select });
-  }) }];
+    openFileAs(row.path, way, { select });
+  }) })) } }];
 }
 function pathMenu(event, row) {
   press.reset(); // 长按弹出菜单：按下反馈立即去掉
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER;
-  // Mac 的第一项和双击是同一个动作（右键不改选中）；文件夹在列表里写展开或收起，别的写打开。iPhone 轻点就是打开，不放默认打开项，仅文件提供切换打开方式。
+  // Mac 的第一项和双击是同一个动作（右键不改选中）；文件夹在列表里写展开或收起，别的写打开。iPhone 轻点就是打开，不放默认打开项，仅文件提供「预览方式」。
   const folder = row.kind === EntryKind.DIR, listed = model.view !== View.ICONS;
   const primary = isIOS || dead ? [] : [{ label: folder && listed ? (row.open ? '收起' : '展开') : '打开', run: taken(() => browser().activate(row)) }];
-  const openItems = [...primary, ...altOpenItem(row, { select: true })];
+  const openItems = [...primary, ...previewWayItem(row, { select: true })];
   const open = openItems.length > 0 ? [...openItems, { separator: true }] : [];
   menuFrom = 'browse';
   menu.open(event, { title: row.path, detail: dead ? undefined : infoText(row) || undefined, items: [
@@ -576,14 +587,14 @@ function pathMenu(event, row) {
   ] });
 }
 
-// 结果的行菜单：同目录树（打开、切换打开方式、添加到聊天、复制路径、属性），另加「在目录中显示」。
+// 结果的行菜单：同目录树（打开、预览方式、添加到聊天、复制路径、属性），另加「在目录中显示」。
 // 菜单是按打开菜单时那一行的路径和来源（结果）做的：菜单开着时结果被换掉，执行的操作仍按那时的路径，来源仍算结果。
-// iPhone 轻点就是打开，菜单里不放「打开」，仅文件提供切换打开方式。
+// iPhone 轻点就是打开，菜单里不放「打开」，仅文件提供「预览方式」。
 function resultMenu(event, row) {
   press.reset();
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER, { path } = row;
   const primary = isIOS || dead ? [] : [{ label: '打开', run: taken(() => (row.kind === EntryKind.DIR ? revealResult(path, true) : openResult(path))) }];
-  const openItems = [...primary, ...altOpenItem(row, { select: false })];
+  const openItems = [...primary, ...previewWayItem(row, { select: false })];
   const open = openItems.length > 0 ? [...openItems, { separator: true }] : [];
   menuFrom = 'result';
   menu.open(event, { title: path, items: [
