@@ -1,7 +1,9 @@
 // 3D 预览里不碰 DOM、不碰 three 的部分（第 21 节）：地址、glb 头和压缩扩展检测、mtllib、相对路径、文本切换的条件、动画的播放状态。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BIG_FILE, Z_UP, createPlayback, directoryUrl, extensionOf, gltfJson, joinRelative, mayBeText, mtllibOf, offersTextView, plyFaceCount, serviceUrl, unsupportedExtensions } from '../view/model3d.mjs';
+import { BIG_FILE, Z_UP, createPlayback, extensionOf, gltfJson, joinRelative, mayBeText, mtllibOf, offersTextView, plyFaceCount, unsupportedExtensions } from '../view/model3d.mjs';
+import { serviceUrl } from '../view/protocol.mjs';
+import { directoryUrl } from '../view/source.mjs';
 
 function glb(json, { magic = 0x46546c67, type = 0x4e4f534a, claim } = {}) {
   const text = Buffer.from(JSON.stringify(json));

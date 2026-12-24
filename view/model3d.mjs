@@ -1,7 +1,7 @@
-// 3D 模型预览里不碰 DOM、不碰 three 的部分（设计见 docs/design/phase-3.md 第 21 节）：服务地址、glTF 的头和压缩扩展检查、obj 的 mtllib、相对路径、文本切换的条件、动画的播放状态。Node 里能直接测。
-import { ContentKind, encodeServicePath, joinRelative, serviceUrl } from './protocol.mjs';
+// 3D 模型预览里不碰 DOM、不碰 three 的部分（设计见 docs/design/phase-3.md 第 21 节）：glTF 的头和压缩扩展检查、obj 的 mtllib、相对路径、文本切换的条件、动画的播放状态。Node 里能直接测。
+import { ContentKind, joinRelative } from './protocol.mjs';
 
-export { joinRelative, serviceUrl };
+export { joinRelative };
 
 export const BIG_FILE = 64 * 1024 * 1024; // 超过这个大小先问一声再读（整份读进内存，iPhone 上可能直接崩掉页面）
 export const Z_UP = new Set(['stl', 'ply', '3mf']); // 这几种格式多半是 Z 轴朝上，转成 three.js 的 Y 轴朝上
@@ -9,11 +9,6 @@ export const Z_UP = new Set(['stl', 'ply', '3mf']); // 这几种格式多半是 
 // 这三种压缩 three 自带的 GLTFLoader 不能直接解（要另外的解码器和 wasm），不带，提示不能预览。
 export const UNSUPPORTED_GLTF = ['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_texture_basisu'];
 
-// 一个文件所在目录的地址，带结尾的斜杠：gltf 的 .bin、贴图和 obj 的 .mtl 按相对路径接在它后面。
-export const directoryUrl = (token, path) => {
-  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-  return `coda-view://service/media/${token}/${dir ? `${encodeServicePath(dir)}/` : ''}`;
-};
 export const extensionOf = path => (path.includes('.') ? path.slice(path.lastIndexOf('.') + 1).toLowerCase() : '');
 
 // 「3D / 文本」切换：这四种格式既可以是文本也可以是二进制，要读一块看内容；内容是文本（模块按前 8000 字节没有 NUL 判断）才提供。glb、3mf 一定是二进制，不用读。

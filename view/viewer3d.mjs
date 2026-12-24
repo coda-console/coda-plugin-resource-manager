@@ -1,11 +1,11 @@
 // 3D 模型查看器（设计见 docs/design/phase-3.md 第 21 节）。three.js 只在打开模型时动态导入，不影响侧栏启动。
-// 字节经模块的流式服务取（coda-view://service/media/<口令>/…），自己 fetch、自己 parse。
+// 文件的地址问来源要（view/source.mjs 的地址对象），字节自己 fetch、自己 parse。
 // 按需渲染：控件变化、尺寸变化、加载完成（和贴图晚到）时画一帧；有动画并在播放时才连续渲染（是否连续只看 createPlayback）。
 // 释放登记在 held 里，建一个登记一个，中途失败、中途切走也释放得干净。
 import { h } from './dom.mjs';
 import { formatSize } from './format.mjs';
 import { PBR_CHANNELS, UV_DENSITIES, UV_MODES, createInspector } from './inspect3d.mjs';
-import { BIG_FILE, Z_UP, createPlayback, directoryUrl, extensionOf, gltfJson, joinRelative, mtllibOf, plyFaceCount, serviceUrl, unsupportedExtensions } from './model3d.mjs';
+import { BIG_FILE, Z_UP, createPlayback, extensionOf, gltfJson, mtllibOf, plyFaceCount, unsupportedExtensions } from './model3d.mjs';
 
 const VENDOR = './vendor/three';
 
@@ -35,9 +35,9 @@ const browser = {
   reducedMotion: () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches, // 拿不到 matchMedia 按减弱处理，同页面其他动画
 };
 
-// 在 body 里挂一个模型视图。head 是预览头部里留给检视选择的槽（可选）；size 是文件大小（超过 64 MiB 先问）；onMeta(parts)：把「N 面」「K 段动画」及检视元信息交给预览头部的元信息行。
+// 在 body 里挂一个模型视图。files、resolve 是来源的地址对象和相对目标的解析；head 是预览头部里留给检视选择的槽（可选）；size 是文件大小（超过 64 MiB 先问）；onMeta(parts)：把「N 面」「K 段动画」及检视元信息交给预览头部的元信息行。
 // 返回 { cancel, dispose }：cancel 只停加载和动画循环（预览逻辑关闭时），dispose 释放一切（画面退场后）。
-export function mountViewer({ body, head = null, token, path, size, version, onMeta = () => {}, env = {} }) {
+export function mountViewer({ body, head = null, files, resolve, path, size, version, onMeta = () => {}, env = {} }) {
   const { engine, fetch: get, raf, caf, now, paint, hasWebGL, reducedMotion } = { ...browser, ...env };
   const ext = extensionOf(path);
 
@@ -137,7 +137,7 @@ export function mountViewer({ body, head = null, token, path, size, version, onM
     if (dead) return;
     // 4. 下载。
     let lastPaint = 0;
-    let bytes = await download(serviceUrl(token, path, version), path, (got, total) => {
+    let bytes = await download(files.url(path, version), path, (got, total) => {
       if (now() - lastPaint > 150) { lastPaint = now(); say(`下载中 ${mib(got)} / ${mib(total)}`); }
     });
     if (dead) return;
@@ -147,7 +147,7 @@ export function mountViewer({ body, head = null, token, path, size, version, onM
     if (dead) return;
     const manager = new THREE.LoadingManager();
     let parsed;
-    try { parsed = await parseModel({ THREE, engine, manager, bytes, ext, token, path, download }); } catch (error) {
+    try { parsed = await parseModel({ THREE, engine, manager, bytes, ext, files, resolve, path, download }); } catch (error) {
       if (dead || error instanceof Friendly) throw error;
       throw new Friendly('模型解析失败', String(error?.message ?? error));
     }
@@ -327,7 +327,7 @@ export function mountViewer({ body, head = null, token, path, size, version, onM
 }
 
 // 按格式解析成 three 的对象。返回 { object, animations }；失败抛 Friendly 或原样的错误。
-async function parseModel({ THREE, engine, manager, bytes, ext, token, path, download }) {
+async function parseModel({ THREE, engine, manager, bytes, ext, files, resolve, path, download }) {
   const neutral = () => {
     const m = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, roughness: 0.65, metalness: 0.05, side: THREE.DoubleSide });
     m.userData.__neutral = true;
@@ -343,7 +343,7 @@ async function parseModel({ THREE, engine, manager, bytes, ext, token, path, dow
     if (bad.length) throw new Friendly('这种压缩的模型不能预览', `用到了 ${bad.join('、')}`);
     const { GLTFLoader } = await engine.module('loaders/GLTFLoader');
     const data = ext === 'glb' ? exact(bytes) : new TextDecoder().decode(bytes);
-    const gltf = await new Promise((ok, no) => new GLTFLoader(manager).parse(data, directoryUrl(token, path), ok, no)).catch(error => { throw new Error(String(error?.message ?? error)); });
+    const gltf = await new Promise((ok, no) => new GLTFLoader(manager).parse(data, files.dir(path), ok, no)).catch(error => { throw new Error(String(error?.message ?? error)); });
     return done(gltf.scene, gltf.animations ?? []);
   }
   if (ext === 'stl') {
@@ -372,12 +372,12 @@ async function parseModel({ THREE, engine, manager, bytes, ext, token, path, dow
     const loader = new OBJLoader(manager);
     let withMaterials = false, creator = null;
     const mtlName = mtllibOf(text);
-    const mtlPath = mtlName && joinRelative(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', mtlName);
-    if (mtlPath) { // 找不到 .mtl（或指向工作目录外）就用中性灰，不当错误
+    const mtlPath = mtlName && resolve(path, mtlName);
+    if (mtlPath) { // 找不到 .mtl（或来源不认这个指向）就用中性灰，不当错误
       try {
-        const mtl = await download(serviceUrl(token, mtlPath), mtlPath);
+        const mtl = await download(files.url(mtlPath), mtlPath);
         const { MTLLoader } = await engine.module('loaders/MTLLoader');
-        creator = new MTLLoader(manager).parse(new TextDecoder().decode(mtl), directoryUrl(token, mtlPath));
+        creator = new MTLLoader(manager).parse(new TextDecoder().decode(mtl), files.dir(mtlPath));
         creator.preload();
         loader.setMaterials(creator);
         withMaterials = true;

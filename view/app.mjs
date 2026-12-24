@@ -14,6 +14,7 @@ import { mountMenu } from './menu.mjs';
 import { Model, STATE_LIMIT, View, noticeText, parseState, putSession, trimState } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
+import { pageSource } from './source.mjs';
 import { mountPress, onMotionChange, reducedMotion } from './press.mjs';
 import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
 import { createRestore, createTrail } from './restore.mjs';
@@ -137,8 +138,7 @@ function clearSearch() {
   searchbar.set('');
 }
 const preview = mountPreview($('preview'), {
-  read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
-  media: path => conn.link.call('media', { path }),
+  source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单「预览方式」里选 Coda
   // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,

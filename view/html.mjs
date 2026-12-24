@@ -126,11 +126,11 @@ const visibleLength = text => text.replace(/\s/g, '').length;
 const note = (text, extra = null) => h('div', { class: 'md-note secondary', [RICH_UI_ATTR]: '' }, text, extra);
 
 // 清洗 root（解析出的文档，或任何只带那六样只读属性的树），在页面里重建。
-// options 同 renderMarkdown：basePath、resolveImage、onOpenExternal、onOpenRelative、onCopyEmail、isCurrent；另有 onViewSource（「看源码」按钮）。
+// options 同 renderMarkdown：basePath、resolve、resolveImage、onOpenExternal、onOpenRelative、onCopyEmail、isCurrent；另有 onViewSource（「看源码」按钮）。
 // 返回 { node, anchors, images, scripts, visibleChars, capped, title }：
 //   node：.md 容器；anchors：Map（原始 id 或 a 的 name → 输出节点）；images：本地图片清单（{ img, path, fail }）；scripts：遍历到的 script 数；
 //   visibleChars：清洗后可见文字字数；capped：触到输入或输出上限（到上限就停，所以刚好用满也算）；title：head 里第一个 title（已清洗、最多 80 字），没有是空串。
-export function sanitizeHtml(tree, { basePath = '', resolveImage = null, onOpenExternal = null, onOpenRelative = null, onCopyEmail = null, onViewSource = null, isCurrent = () => true } = {}) {
+export function sanitizeHtml(tree, { basePath = '', resolve, resolveImage = null, onOpenExternal = null, onOpenRelative = null, onCopyEmail = null, onViewSource = null, isCurrent = () => true } = {}) {
   const anchors = new Map();
   const images = [];
   const imageBudget = createImageBudget();
@@ -386,7 +386,7 @@ export function sanitizeHtml(tree, { basePath = '', resolveImage = null, onOpenE
     const inner = { ...c, inA: true };
     if (c.inA) return unwrap(node, f, stack, inner); // 已经在 a 里的内层 a 只展开内容
     if (slot.afterLink) slot.buf += ' '; // 两个 a 之间没有任何文本节点时补一个空格（不分放行不放行）
-    const target = href === null ? null : safeLinkTarget(href, basePath);
+    const target = href === null ? null : safeLinkTarget(href, basePath, resolve);
     if (!target || !canNest(slot, 2)) { // 只留文字：去掉标签，保留子内容
       anchorSpan(node, slot);
       push(stack, node.childNodes, slot, inner, { exit: () => { slot.afterLink = true; } });
@@ -409,7 +409,7 @@ export function sanitizeHtml(tree, { basePath = '', resolveImage = null, onOpenE
 
   const imageTag = (node, f) => {
     const slot = f.slot;
-    let info = classifyImage(node.getAttribute('src'), basePath, resolveImage, imageBudget);
+    let info = classifyImage(node.getAttribute('src'), basePath, resolveImage, imageBudget, resolve);
     let shown = info.kind === 'local' || info.kind === 'data';
     if (shown && !canNest(slot, 2)) { shown = false; info = { kind: 'invalid' }; } // 包装和图片要两层，只剩一层就出占位
     if (!canNest(slot, 1)) return registerHost(node, slot);

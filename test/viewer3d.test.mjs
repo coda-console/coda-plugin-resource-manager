@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as REAL from '../view/vendor/three/build/three.module.mjs';
+import { joinBeside, pageFiles } from '../view/source.mjs';
 import { mountViewer } from '../view/viewer3d.mjs';
 import { Element } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
@@ -74,7 +75,7 @@ function setup(t, { path = 'm/a.glb', size = 10, clips = 0, reduced = false, web
       return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => (path.endsWith('.glb') ? glbBytes() : bytes.buffer) };
     },
   };
-  const viewer = mountViewer({ body, head, token: 'tok', path, size, version: '10-1', onMeta: parts => calls.metas.push(parts), env });
+  const viewer = mountViewer({ body, head, files: pageFiles('tok'), resolve: joinBeside, path, size, version: '10-1', onMeta: parts => calls.metas.push(parts), env });
   // 手动的帧：跑当前排着的每一帧一次，时间前进 ms（帧里新排的下一轮不跑）。
   const pump = (ms = 16) => { clock += ms; const batch = [...frames]; frames.clear(); for (const [, fn] of batch) fn(); };
   const find = predicate => body.find(predicate);

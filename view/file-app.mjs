@@ -11,6 +11,7 @@ import { mountMenu } from './menu.mjs';
 import { noticeText } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
+import { pageSource } from './source.mjs';
 import { mountPress } from './press.mjs';
 import { RootState, Type, canOpenInCoda, fileUrl } from './protocol.mjs';
 
@@ -48,8 +49,7 @@ const external = createExternalOpener({
   fallback: (_, error) => hint.show(`Coda 打不开：${error?.message ?? '未知原因'}`),
 });
 const preview = mountPreview($('preview'), {
-  read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
-  media: path => conn.link.call('media', { path }),
+  source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   selectionMenu: isIOS ? null : (event, selection) => menu.open(event, { items: chat.selectionItems(selection) }),
   consumed: menu.consumed,
   openExternal: url => {

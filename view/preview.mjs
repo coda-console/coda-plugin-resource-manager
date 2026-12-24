@@ -1,4 +1,4 @@
-// 文件预览：只接收路径和读块的能力，不依赖树的状态。readFile 是纯逻辑；mountPreview 才碰 DOM。
+// 文件预览：只接收路径和内容的来源（view/source.mjs），不依赖树的状态。readFile 是纯逻辑；mountPreview 才碰 DOM。
 import { h } from './dom.mjs';
 import { createFind } from './find.mjs';
 import { formatDuration, formatSize } from './format.mjs';
@@ -8,9 +8,10 @@ import { icon, iconFor } from './icons.mjs';
 import { languageOf } from './languages.mjs';
 import { renderMarkdown } from './markdown.mjs';
 import { createModes } from './modes.mjs';
-import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf, serviceUrl } from './protocol.mjs';
+import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf } from './protocol.mjs';
 import { clippedRichSelection, clippedSelection, linesOf } from './selection.mjs';
 import { mayBeText, offersTextView } from './model3d.mjs';
+import { pageSource } from './source.mjs';
 import { mountViewer } from './viewer3d.mjs';
 
 function fromBase64(data) {
@@ -21,11 +22,12 @@ function fromBase64(data) {
 
 // 一块一块读完一个文件。read(offset) 返回 chunk 回答。
 // 文本把所有块拼成字节后再解码，多字节字符被块边界切开也没关系。
-// 传入 prev（上次的 size、mtimeMs）时，没变就只返回 { same: true }；读的途中文件变了就重读，最多三次。
+// 传入 prev（上次的 size、mtimeMs、bytes）时，没变就只返回 { same: true }；读的途中文件变了就重读，最多三次。
+// mtimeMs 为 null（来源不知道修改时间）时，大小一样还说明不了没变，读完再比内容。
 export async function readFile(read, { prev = null, onProgress = () => {}, cancelled = () => false } = {}) {
   for (let attempt = 0; attempt < 3; attempt++) {
     let chunk = await read(0);
-    if (prev && chunk.size === prev.size && chunk.mtimeMs === prev.mtimeMs) return { same: true };
+    if (prev && chunk.mtimeMs !== null && chunk.size === prev.size && chunk.mtimeMs === prev.mtimeMs) return { same: true };
     const { kind, size, mtimeMs } = chunk;
     const total = kind === ContentKind.TEXT ? Math.min(size, TEXT_LIMIT) : kind === ContentKind.IMAGE && size <= IMAGE_LIMIT ? size : 0;
     const parts = [];
@@ -44,6 +46,7 @@ export async function readFile(read, { prev = null, onProgress = () => {}, cance
     const all = new Uint8Array(got);
     let at = 0;
     for (const part of parts) { all.set(part, at); at += part.length; }
+    if (prev && mtimeMs === null && size === prev.size && all.length === prev.bytes.length && all.every((byte, i) => byte === prev.bytes[i])) return { same: true };
     const result = { same: false, kind, size, mtimeMs, bytes: all, truncated: kind === ContentKind.TEXT && size > TEXT_LIMIT };
     if (kind === ContentKind.TEXT) {
       result.text = new TextDecoder().decode(all);
@@ -67,25 +70,27 @@ function hasLongCode(root) {
 }
 
 const formatTime = ms => new Date(ms).toLocaleString('zh-CN', { hour12: false });
+const modified = ms => (ms === null ? '' : `修改于 ${formatTime(ms)}`); // 不知道修改时间就不写
 export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
 
-// read(path, offset) → Promise<chunk 回答>，会话换了会以 stale 错误拒绝；copy(text) 复制路径。
+// source：内容的来源（view/source.mjs）；不传就用 read、media 建页内那一种。read 在会话换了时以 stale 错误拒绝。copy(text) 复制路径。
 // actions：头部在「复制路径」旁额外加的按钮 [{ label, icon, run(path, button) }]，button 是被点的按钮（菜单用它定位），预览不知道它们做什么。
 // copyInHead：false 时头部不放「复制路径」（iPhone 的复制路径在 ⋯ 菜单里），由页面调 copyPath()。
 // back：给了就在头部最左边放「返回」（Mac 侧栏预览：原生工具栏项目只能在右侧）；文件页和 iPhone 不传。
+// titleInHead：false 时头部不放图标和文件名（页面外面已经显示了它们）。
 // open(path, scroll) 带了要恢复的位置时，返回的 Promise 在「位置用上了」时变 true（正文到了、已设好位置；读取失败不算，位置留着等重试），
 // 在「位置作废」时变 false（预览关了、改看别的文件）。读取被刷新、重载或 changed 作废时位置不丢：接替它的那次读取接着带上，用上才算完。
 // 文件内查找（第 18.6 节、第 26.2 节）是预览自己的一部分，接在预览已有的生命周期上：open 换了文件、reload、stop、close 关查找；refresh 保留；release 不碰。
 // 页面只负责入口：canFind（有显示着的文本才有，富文本预览也有）、openFind()（⌘F、iPhone 的「查找」菜单项）。consumed(event)：这个按键已经被菜单消费了（菜单开着时的 Esc）。
 // selectionMenu(event, { path, text, startLine, endLine })：给了就接管正文里选中文字的右键（只有 Mac 传）；预览不知道菜单里是什么。
 // 选区为空、或裁到正文里之后为空时不接管，走系统默认。内容和行号在这里取好，交出去之后和选区无关。
-// media(path) → Promise<{ token, size, mtimeMs }>（第 20 节）：音视频和图片经模块的本机流式服务显示，token 是这个视图的口令；token 为 null 表示宿主没有流式服务。
+// media(path) → Promise<{ token, size, mtimeMs }>（第 20 节）：页内的音视频和图片经模块的本机流式服务显示，token 是这个视图的口令；token 为 null 表示宿主没有流式服务。
 // HTML（html、htm、xhtml）读到字节后先 decodeHtmlBytes 解码，写回 result.text，预览和源码共用；解码失败退回源码（用读取时的 UTF-8 文本）并提示。
-// Markdown 和 HTML 正文先挂载，渲染结果里有本地图片才取口令，到了再给还没地址的图片补 src（第 27.2 节）；口令任务和图片回调由「正文版本」持有，换了正文或退场就作废。
+// Markdown 和 HTML 正文先挂载，渲染结果里有本地图片才取口令，到了再给还没地址的图片补 src（第 27.2 节）；口令任务和图片回调由「正文版本」持有，换了正文或退场就作废。能当场给地址的来源（source.files）渲染时就带上地址。
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
 // canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 预览」按钮；canOpenInCoda 缺省为假，不放按钮，动作同行菜单「预览方式」里选 Coda，由页面给。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
-export function mountPreview(el, { read, copy, actions = [], copyInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null }) {
+export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
   const fileIcon = h('span', { class: 'pico', 'aria-hidden': 'true' });
   // 图标按钮：可访问名称和 Mac 的悬停提示都是 label；没有图标的退回文字。
@@ -100,7 +105,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   let gutterEl = null;
   const find = createFind({ body, gutterWidth: () => gutterEl?.offsetWidth ?? 0, version: () => bodyVersion });
   const extra = actions.map(({ label, icon: glyph, run }) => { const button = action(label, glyph, () => path !== null && run(path, button)); return button; });
-  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), fileIcon, h('div', { class: 'grow' }, name, meta), inspectSlot, modeBar, retryButton,
+  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, retryButton,
     ...(copyInHead ? [action('复制路径', 'copy', copyPath)] : []), ...extra), find.el, body);
   find.done.addEventListener('click', () => { find.close(); body.focus(); });
   // 查找条的键盘：Esc 关（从查找条里关，焦点回正文；焦点在正文里，焦点留在正文）；⌘G、⇧⌘G 下一个、上一个。输入法组字中的按键不管，菜单消费掉的 Esc 不再处理。
@@ -136,7 +141,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const setStale = reason => { stale = reason; paintMeta(); };
   let player = null; // 正在显示的音视频或图片元素
   let viewer = null; // 正在显示的 3D 模型视图：revoke 释放它，stop 只停加载和动画
-  let lastResult = null, richToken = null; // 富文本模式切换时复用已读正文和流式口令
+  let lastResult = null, richFiles = null; // 富文本模式切换时复用已读正文和取到的地址
   let bodyVersion = 0; // 正文版本，只有这里持有：提交新正文（show 的 commit）和退场（revoke、stop）时加一；图片口令、图片回调、查找都引用它。读取代次是 token
   const paintMode = () => {
     const items = modes.buttons();
@@ -161,7 +166,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     paintMode();
     if (modes.state().group === 'rich' && lastResult) {
       const prevStale = stale;
-      try { show(lastResult, richToken); } catch (error) { modes.select(before); paintMode(); setStale(error.message); return; } // 渲染失败：模式回到和画面一致
+      try { show(lastResult, richFiles ?? undefined); } catch (error) { modes.select(before); paintMode(); setStale(error.message); return; } // 渲染失败：模式回到和画面一致
       if (prevStale !== null) setStale(prevStale);
       body.scrollTop = 0; body.scrollLeft = 0;
       feedFind(false);
@@ -183,12 +188,12 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
 
   // 显示一份读到的内容（第 27.2 节）：先造好、挂上，挂载没抛错才一并提交 lastResult、shown、模式和元信息。
   // 预览抛错就退回源码并提示；源码也抛错则什么都不提交，异常交给调用方（旧画面和旧元信息原样留着）。
-  // mediaToken：已有口令时图片立刻带地址（预览和源码之间切换）；没有就先挂正文，之后补（supplyImages）。
-  function show(result, mediaToken = null) {
+  // files：已经有地址对象时图片立刻带地址（来源能当场给，或预览和源码之间切换）；没有就先挂正文，之后补（supplyImages）。
+  function show(result, files = source.files ?? null) {
     const isText = result.kind === ContentKind.TEXT;
     const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     const lines = isText ? `${lineCount(result.text)} 行` : '';
-    const title = `修改于 ${formatTime(result.mtimeMs)}`;
+    const title = modified(result.mtimeMs);
     const commit = (note, pending = null, gutter = null, hover = '') => {
       bodyVersion++;
       lastResult = result;
@@ -196,9 +201,9 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       pendingFind = pending;
       gutterEl = gutter;
       if (!isText) find.close(); // 图片、二进制不能查找；源码和富文本预览都能
-      shown = { size: result.size, mtimeMs: result.mtimeMs };
+      shown = { size: result.size, mtimeMs: result.mtimeMs, bytes: result.bytes };
       // 元信息：目录 · 行数 · 大小；根目录下的文件没有目录，非文本没有行数。修改时间放进 title。
-      setMeta([dir, lines, formatSize(result.size), note].filter(Boolean).join(' · '), hover ? `${title}\n${hover}` : title);
+      setMeta([dir, lines, formatSize(result.size), note].filter(Boolean).join(' · '), [title, hover].filter(Boolean).join('\n'));
     };
     // 有长行：上色按它判断，查找也用同一个结果（不再扫一遍正文）：长行里注册高亮会让浏览器同步重画整行（源码和富文本里不折行的代码块都一样），所以只计数、导航、滚动。
     const longLine = isText && hasLongLine(result.text);
@@ -207,9 +212,9 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     if (isText && modes.isRichPreview() && !fellBack) {
       try {
         const mine = bodyVersion + 1, images = []; // mine：提交时正文版本加一后就是这一份
-        const resolveImage = media ? (mediaToken ? rel => serviceUrl(mediaToken, rel) : () => null) : null;
+        const resolveImage = files ? rel => files.url(rel) : source.media ? () => null : null;
         const options = {
-          basePath: path, resolveImage, onOpenExternal: openExternal, onOpenRelative: openRelative, onCopyEmail: copyEmail ?? (email => copy(email)),
+          basePath: path, resolve: source.resolve, resolveImage, onOpenExternal: openExternal, onOpenRelative: openRelative, onCopyEmail: copyEmail ?? (email => copy(email)),
           isCurrent: () => bodyVersion === mine,
         };
         let md, note = truncated, hover = '', plainOnly = longLine;
@@ -253,22 +258,22 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     } else {
       const big = result.kind === ContentKind.IMAGE ? `图片超过 ${formatSize(IMAGE_LIMIT)}，不预览。` : '二进制文件，不预览。';
       revoke(false);
-      notice(big, `${formatSize(result.size)}，修改于 ${formatTime(result.mtimeMs)}`, codaAction());
+      notice(big, [formatSize(result.size), modified(result.mtimeMs)].filter(Boolean).join('，'), codaAction());
       commit('');
     }
   }
 
   // 图片口令（第 27.2 节第 6 步）：正文已经挂上，这时才取口令，拿到后给这一版里还没设地址的图片补 src。
-  // 持有者是正文版本：换了正文、切了模式、停了，晚到的结果整个丢掉（也不记进 richToken）。
-  // 失败或超时：沿用上一次的口令，没有就换成占位。宿主没有流式服务（token 为 null）也是占位。
+  // 持有者是正文版本：换了正文、切了模式、停了，晚到的结果整个丢掉（也不记进 richFiles）。
+  // 失败或超时：沿用上一次的地址，没有就换成占位。给不出地址（宿主没有流式服务）也是占位。
   async function supplyImages(mine, images) {
     let granted = null, failed = false;
-    try { granted = (await media(path))?.token ?? null; } catch { failed = true; }
+    try { granted = (await source.media(path))?.files ?? null; } catch { failed = true; }
     if (bodyVersion !== mine) return;
-    if (!failed) richToken = granted;
+    if (!failed) richFiles = granted;
     for (const { img, path: rel, fail } of images) {
       if (img.getAttribute('src') !== null) continue;
-      if (richToken !== null) img.setAttribute('src', serviceUrl(richToken, rel)); else fail();
+      if (richFiles !== null) img.setAttribute('src', richFiles.url(rel)); else fail();
     }
   }
 
@@ -283,7 +288,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
 
   function clearMarkdownState() {
     lastResult = null;
-    richToken = null;
+    richFiles = null;
     modes.content(false);
     paintMode();
   }
@@ -304,35 +309,36 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const setMetaText = (text, title) => { metaText = text; metaTitle = title; paintMeta(); }; // 只换文字（时长到了），不清更新失败和文件已变化的提示
   const unplayable = (size, mtimeMs, title) => {
     stopMedia();
-    notice(title, `${formatSize(size)}，修改于 ${formatTime(mtimeMs)}`, codaAction());
+    notice(title, [formatSize(size), modified(mtimeMs)].filter(Boolean).join('，'), codaAction());
   };
 
-  // 图片和音视频：地址指向模块的流式服务，元素自己按需取，不经分块读取（第 20 节）。
-  function showMedia(kind, { token: key, size, mtimeMs }) {
+  // 图片和音视频：地址由来源给，元素自己按需取，不经分块读取（第 20 节）。
+  function showMedia(kind, { files, size, mtimeMs }) {
     revoke();
     textShown = false; find.close(); pendingFind = null;
     shown = { size, mtimeMs };
-    const parts = mediaMeta(size), title = `修改于 ${formatTime(mtimeMs)}`;
+    const parts = mediaMeta(size), title = modified(mtimeMs);
     setMeta(line(parts), title);
     const el = kind === 'image' ? h('img', { alt: path, draggable: 'false' }) : h(kind, { controls: '', playsinline: '', preload: 'metadata' });
     el.addEventListener('error', () => { if (player === el) unplayable(size, mtimeMs, '这台设备放不了这种格式'); });
     if (kind !== 'image') el.addEventListener('loadedmetadata', () => { if (player === el && Number.isFinite(el.duration)) setMetaText(line([...parts, formatDuration(el.duration)]), title); });
     player = el;
     body.replaceChildren(h('div', { class: kind === 'image' ? 'image' : 'media' }, el));
-    el.src = serviceUrl(key, path, `${size}-${mtimeMs}`);
+    el.src = files.url(path, `${size}-${mtimeMs}`);
   }
 
   // 3D 模型：查看器自己取字节、解析、渲染（第 21 节）。
-  function showModel({ token: key, size, mtimeMs }) {
+  function showModel(granted) {
+    const { size, mtimeMs } = granted;
     revoke();
     textShown = false; find.close(); pendingFind = null;
     shown = { size, mtimeMs };
-    const parts = mediaMeta(size), title = `修改于 ${formatTime(mtimeMs)}`;
+    const parts = mediaMeta(size), title = modified(mtimeMs);
     setMeta(line(parts), title);
-    const mine = viewer = mountModel({ body, head: inspectSlot, token: key, path, size, version: `${size}-${mtimeMs}`, onMeta: extra => {
+    const mine = viewer = mountModel({ ...granted, body, head: inspectSlot, path, resolve: source.resolve, version: `${size}-${mtimeMs}`, onMeta: extra => {
       if (viewer !== mine) return;
       const full = line([...parts, ...extra]);
-      setMetaText(full, extra.length > 2 && extra[2] ? `${extra[2]} · ${title}` : title);
+      setMetaText(full, line([extra[2], title]));
     } });
   }
 
@@ -340,26 +346,26 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   // 刷新不打断播放：音视频和模型变了只在元信息行提示「文件已变化」，点「重载」才换；图片和提示页变了直接换。
   async function loadMedia({ kind, preview }, silent, mark) {
     if (kind === 'model' && modes.state().mode === 'text') return false;
-    const granted = await media(path);
+    const granted = await source.media(path);
     if (!mark()) return true;
-    const { token: key, size, mtimeMs } = granted;
-    if (key === null && preview && (kind === 'image' || kind === 'model')) return false;
+    const { files, size, mtimeMs } = granted;
+    if (files === null && preview && (kind === 'image' || kind === 'model')) return false;
     if (silent && shown) {
       if (shown.size === size && shown.mtimeMs === mtimeMs) { changed = false; setStale(null); return true; }
       if ((player && kind !== 'image') || (viewer && kind === 'model')) { changed = true; paintMeta(); return true; }
     }
     if (kind === 'model') { // 内容是不是文本，用模块现有的判断（读第一块）；不经查看器，没有 WebGL 的设备上文本模型也能切到文本看
-      const first = mayBeText(path) ? await read(path, 0) : null;
+      const first = mayBeText(path) ? await source.read(path, 0) : null;
       if (!mark()) return true; // 先核对作废，再动共享状态
       modes.capability(first !== null && offersTextView(path, first.kind));
       paintMode();
     }
     const keep = carry?.scroll ?? (silent ? { top: body.scrollTop, left: body.scrollLeft } : { top: 0, left: 0 });
-    if (preview && key !== null) { if (kind === 'model') showModel(granted); else showMedia(kind, granted); } else {
+    if (preview && files !== null) { if (kind === 'model') showModel(granted); else showMedia(kind, granted); } else {
       revoke();
       textShown = false; find.close(); pendingFind = null;
       shown = { size, mtimeMs };
-      setMeta(line(mediaMeta(size)), `修改于 ${formatTime(mtimeMs)}`);
+      setMeta(line(mediaMeta(size)), modified(mtimeMs));
       unplayable(size, mtimeMs, preview ? '这个版本的 Coda 不能预览音视频' : '这种格式不能预览');
     }
     body.scrollTop = keep.top; body.scrollLeft = keep.left;
@@ -372,9 +378,9 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     const mine = ++token, mark = () => mine === token;
     if (!silent) { shown = null; modes.reload(); clearMarkdownState(); textShown = false; find.clearContent(); setMeta('读取中…'); revoke(); body.replaceChildren(); }
     try {
-      const kind = media && mediaOf(path);
+      const kind = source.media && mediaOf(path);
       if (kind && await loadMedia(kind, silent, mark)) return;
-      const result = await readFile(offset => read(path, offset), {
+      const result = await readFile(offset => source.read(path, offset), {
         prev: silent ? shown : null, cancelled: () => !mark(),
         onProgress: (got, total) => { if (mark() && !silent && total > TEXT_LIMIT / 4) setMeta(`读取中 ${formatSize(got)} / ${formatSize(total)}`); },
       });
@@ -402,7 +408,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       settle(false);
       if (next !== path) find.close(); // 换了文件就关查找，不靠调用方先 stop()
       opens++;
-      if (next !== path) { modes.open(openCategoryOf(next)); lastResult = null; richToken = null; paintMode(); } // 换了文件：重置模式与缓存
+      if (next !== path) { modes.open(openCategoryOf(next)); lastResult = null; richFiles = null; paintMode(); } // 换了文件：重置模式与缓存
       path = next;
       const base = next.split('/').pop();
       name.textContent = base;
@@ -417,7 +423,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     // 内容的来源变了（根目录换了位置）：旧正文不能留，也不能按元数据判断「没变」。
     reload() { find.close(); return path === null ? undefined : load(false); }, // 来源变了：查找也关
     // 停止（逻辑关闭，立即）：不再读、不再刷新，待恢复的位置结算；画面（正文、图片的 URL）留着，由 release 在退场结束时清掉。
-    stop() { settle(false); player?.pause?.(); viewer?.cancel(); token++; bodyVersion++; path = null; shown = null; lastResult = null; richToken = null; textShown = false; find.close(); stoppedAt = opens; },
+    stop() { settle(false); player?.pause?.(); viewer?.cancel(); token++; bodyVersion++; path = null; shown = null; lastResult = null; richFiles = null; textShown = false; find.close(); stoppedAt = opens; },
     // 释放（画面）：停止之后又打开过就什么都不做。
     release() {
       if (stoppedAt !== opens) return; // 停止之后又打开过（打开次数变了）：这一屏是新的，不是退场的旧页
