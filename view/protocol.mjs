@@ -123,7 +123,7 @@ const NO_PREVIEW = new Set(['mkv', 'avi']);
 export const DrawnBy = Object.freeze({ OURS: 'ours', CODA: 'coda', PAGE: 'page' });
 export const TAB_TABLE = Object.freeze([
   ['tab-markdown', DrawnBy.OURS, 'md markdown mdx'],
-  ['tab-html', DrawnBy.OURS, 'html htm xhtml'],
+  ['tab-html', DrawnBy.CODA, 'html htm xhtml'],
   ['tab-media', DrawnBy.OURS, 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm'],
   ['tab-model', DrawnBy.OURS, 'glb gltf stl obj ply 3mf'],
   ['tab-text-1', DrawnBy.OURS, 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx'],
