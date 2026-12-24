@@ -190,6 +190,206 @@ test('又打开一次带行号：HTML 从预览换到源码的那一行，Markdo
   assert.equal(md.body().scrollTop, 0);
 });
 
+// 正文提示里的「重试」（头部那个平时藏着，走的不是同一条路）。
+async function retry(ui) {
+  ui.body().find(el => el.tagName === 'BUTTON')[0].dispatch('click');
+  await flush();
+}
+// 放着 a.txt、滚到 120 记下，然后文件没了、又打开一次。假 DOM 里清掉正文不会让位置归零，这里照浏览器归零。
+async function lost(t, args, options = {}) {
+  const content = lines(100);
+  const ui = await tab(t, { files: { 'a.txt': content }, ...options });
+  await ui.scroll(120);
+  delete ui.server.files['a.txt'];
+  await ui.context(args);
+  assert.match(ui.text(), /文件已不存在/);
+  ui.back = () => { ui.server.files['a.txt'] = content; };
+  return ui;
+}
+const AT_120 = { v: 1, top: 120, left: 0, mode: null, time: 0, line: null };
+
+test('又打开一次没读到：刚滚到的位置留着、什么都不记；重试读到了才到那一行、才记', async t => {
+  const content = lines(100);
+  const ui = await tab(t, { files: { 'a.txt': content } });
+  ui.body().scrollTop = 120;
+  ui.body().dispatch('scroll'); // 还没到记的时候
+  delete ui.server.files['a.txt'];
+  await ui.context({ line: 40 });
+  assert.match(ui.text(), /文件已不存在/);
+  assert.deepEqual(await ui.scroll(0), AT_120);
+  ui.server.files['a.txt'] = content;
+  await retry(ui);
+  assert.equal(ui.mark(), 40);
+  assert.equal((await ui.save()).line, 40);
+});
+
+test('又打开一次没读到、重新加载后带着同一个行号进来：跳到那一行', async t => {
+  const server = fileServer('a.txt', {});
+  const ui = await lost(t, { line: 40 }, { server: Object.assign(server, { files: { 'a.txt': lines(100) } }) });
+  assert.deepEqual(await ui.scroll(0), AT_120);
+  ui.back();
+  const serve = server.fetch;
+  let release;
+  server.fetch = async (...args) => { await new Promise(go => { release = go; }); return serve(...args); };
+  const next = await ui.reload({ line: 40 });
+  next.body().clientHeight = -300; // 假 DOM 里 offsetTop 都是 0：让跳到那一行停在 100，和回到记下的位置分得开
+  release();
+  await flush();
+  assert.equal(next.body().scrollTop, 100);
+  assert.equal(next.mark(), 40);
+});
+
+test('又打开一次不带行号、没读到：重试后回到原来的位置', async t => {
+  const ui = await lost(t, {});
+  await ui.scroll(0);
+  ui.back();
+  await retry(ui);
+  assert.equal(ui.body().scrollTop, 120);
+  assert.equal((await ui.save()).top, 120);
+});
+
+test('又打开一次没读到：HTML 重试后在源码的那一行', async t => {
+  installParser(t);
+  const content = '<p>one</p>\n<p>two</p>\n';
+  const ui = await tab(t, { name: 'a.html', files: { 'a.html': content } });
+  const before = await ui.save();
+  delete ui.server.files['a.html'];
+  await ui.context({ line: 2 });
+  assert.deepEqual(await ui.save(), before);
+  ui.server.files['a.html'] = content;
+  await retry(ui);
+  assert.equal(ui.button('源码').getAttribute('aria-pressed'), 'true');
+  assert.equal(ui.mark(), 2);
+  assert.equal((await ui.save()).line, 2);
+});
+
+test('又打开一次没读到：Markdown 重试后从头开始', async t => {
+  const ui = await tab(t, { name: 'a.md', files: { 'a.md': '# T\n' } });
+  const before = await ui.scroll(90);
+  delete ui.server.files['a.md'];
+  await ui.context({ line: 1 });
+  assert.deepEqual(await ui.scroll(0), before);
+  ui.server.files['a.md'] = '# T\n';
+  await retry(ui);
+  assert.equal(ui.body().scrollTop, 0);
+  assert.equal((await ui.save()).line, 1);
+});
+
+test('没读到时又打开一次，以后来的为准：换了行号到新的那一行', async t => {
+  const ui = await lost(t, { line: 40 });
+  assert.deepEqual(await ui.scroll(0), AT_120);
+  ui.back();
+  await ui.context({ line: 60 });
+  assert.equal(ui.mark(), 60);
+  assert.equal((await ui.save()).line, 60);
+});
+
+test('没读到时又打开一次，以后来的为准：不带行号回到原来的位置', async t => {
+  const ui = await lost(t, { line: 40 });
+  await ui.scroll(0);
+  ui.back();
+  await ui.context();
+  assert.equal(ui.body().scrollTop, 120);
+  assert.equal(ui.mark(), null);
+  assert.deepEqual(await ui.save(), AT_120);
+});
+
+test('又打开一次更新失败、旧正文还在：照样到那一行并记下', async t => {
+  const ui = await tab(t, { files: { 'a.txt': lines(100) } });
+  ui.server.status['a.txt'] = 403;
+  await ui.context({ line: 40 });
+  assert.match(ui.meta(), /更新失败/);
+  assert.equal(ui.mark(), 40);
+  assert.equal((await ui.save()).line, 40);
+});
+
+test('第一次打开还没读完又打开一次：读到以后仍回到上次的位置', async t => {
+  const server = fileServer('a.txt', { 'a.txt': lines(100) });
+  const serve = server.fetch, held = [];
+  server.fetch = async (...args) => { await new Promise(go => held.push(go)); return serve(...args); };
+  const ui = await tab(t, { server, state: AT_120 });
+  ui.events.context({ args: { file: { name: 'a.txt', url: OWN } } });
+  while (held.length) { held.shift()(); await flush(); }
+  assert.equal(ui.body().scrollTop, 120);
+  assert.deepEqual(await ui.save(), AT_120);
+});
+
+// 从这里起请求发出去就没有回音（连不上文件所在的电脑时就是这样）。返回的函数恢复正常并放行。
+function stall(server, matches = () => true) {
+  const serve = server.fetch, held = [];
+  server.fetch = async (url, init = {}) => {
+    if (matches(init)) await new Promise(go => held.push(go));
+    return serve(url, init);
+  };
+  return () => { server.fetch = serve; held.forEach(go => go()); };
+}
+
+test('重读还没回来：旧正文上的滚动照常记，行号还是到过的那一行；重新加载再带新行号进来照样跳过去', async t => {
+  for (const args of [{}, { line: 40 }]) {
+    const ui = await tab(t, { files: { 'a.txt': lines(100) }, line: 20 });
+    await ui.save();
+    const release = stall(ui.server);
+    await ui.context(args);
+    ui.body().scrollTop = 240;
+    ui.body().dispatch('scroll');
+    ui.events.visibility(false);
+    assert.deepEqual(ui.state(), { v: 1, top: 240, left: 0, mode: null, time: 0, line: 20 });
+    release();
+    if (args.line === undefined) continue;
+    const next = await ui.reload({ line: 40 });
+    assert.equal(next.mark(), 40);
+    assert.equal(next.body().scrollTop, 0); // 假 DOM 里跳到某一行停在 0，回到记下的位置是 240
+  }
+});
+
+test('重读还没回来，视频接着放：进度照常记', async t => {
+  const { server, ui, player } = await media(t, MiB, { platform: 'ios' });
+  const release = stall(server, init => init.method === 'HEAD');
+  await ui.context();
+  player().readyState = 1;
+  player().currentTime = 33;
+  player().dispatch('timeupdate');
+  assert.equal((await ui.save()).time, 33);
+  release();
+});
+
+test('「更新失败」以后点头部的「重试」，文件没了：记录不变', async t => {
+  const ui = await tab(t, { files: { 'a.txt': lines(100) } });
+  await ui.scroll(120);
+  ui.server.status['a.txt'] = 403;
+  await ui.context();
+  assert.match(ui.meta(), /更新失败/);
+  delete ui.server.status['a.txt'];
+  delete ui.server.files['a.txt'];
+  ui.button('重试').dispatch('click');
+  await flush();
+  assert.match(ui.text(), /文件已不存在/);
+  assert.deepEqual(await ui.scroll(0), AT_120);
+});
+
+test('切「文本」换到「3D」时文件没了：记录不变', async t => {
+  const state = { v: 1, top: 0, left: 0, mode: 'text', time: 0, line: null };
+  const ui = await tab(t, { name: 'm.obj', files: { 'm.obj': 'v 0 0 0\n' }, state });
+  const before = await ui.scroll(120);
+  delete ui.server.files['m.obj'];
+  ui.button('3D').dispatch('click');
+  await flush();
+  assert.match(ui.text(), /文件已不存在/);
+  assert.deepEqual(await ui.scroll(0), before);
+});
+
+test('切显示方式要重读、读得慢：读到以后就记，不等滚动或切走', async t => {
+  const state = { v: 1, top: 0, left: 0, mode: 'text', time: 0, line: null };
+  const ui = await tab(t, { name: 'm.obj', files: { 'm.obj': 'v 0 0 0\n' }, state });
+  await ui.save();
+  const release = stall(ui.server);
+  ui.button('3D').dispatch('click');
+  await ui.save(); // 过了记的间隔，还没读到
+  release();
+  await flush();
+  assert.equal((await ui.save()).mode, '3d');
+});
+
 test('一条细栏：没有文件名、路径和复制路径；「查找」只在有可查找的文字时有，⌘F 打开', async t => {
   const ui = await tab(t, { platform: 'mac', files: { 'a.txt': 'one\ntwo\n' } });
   assert.equal(ui.meta(), '2 行 · 8 B');
@@ -421,16 +621,21 @@ test('打开以后才出错：说放不了并给「重试」，重新读这个�
   assert.equal(player().currentTime, 12);
 });
 
-test('又打开一次只比大小，不重读；重载时停掉还在读的，旧的内容不会放出来', async t => {
+test('又打开一次只比大小，没变不重读；变了直接换上新的，停掉还在读的、旧的内容不会放出来，回到原来那一秒', async t => {
   const { server, ui, player } = await media(t, 2 * MiB);
   const old = server.gets[0], first = player();
+  first.readyState = 1;
+  first.currentTime = 12;
+  first.dispatch('timeupdate');
   await ui.context();
   assert.equal(server.gets.length, 1);
+  assert.equal(player(), first);
+  first.currentTime = 15; // 没变的那次之后照样记
+  first.dispatch('timeupdate');
+  assert.equal((await ui.save()).time, 15);
   server.size = 3 * MiB;
   await ui.context();
-  assert.match(ui.meta(), /文件已变化/);
-  ui.button('重载').dispatch('click');
-  await flush();
+  assert.doesNotMatch(ui.meta(), /文件已变化/);
   assert.equal(server.aborted, 1);
   assert.equal(server.gets.length, 2);
   await assert.rejects(old.send(1)); // 旧的读取已经停了
@@ -439,6 +644,26 @@ test('又打开一次只比大小，不重读；重载时停掉还在读的，�
   await server.gets[1].send(3 * MiB);
   await server.gets[1].end();
   assert.equal(player().getAttribute('src'), 'blob:1');
+  player().dispatch('loadedmetadata');
+  assert.equal(player().currentTime, 15);
+  assert.equal(player().getAttribute('autoplay'), null);
+  server.size = 4 * MiB;
+  await ui.context();
+  assert.deepEqual(server.revoked, ['blob:1']);
+});
+
+test('又打开一次更新失败、点「重试」时大小变了：同样直接换上新的', async t => {
+  const { server, ui, player } = await media(t, MiB, { platform: 'ios' });
+  const first = player(), serve = server.fetch;
+  server.fetch = async () => new Response('', { status: 403 });
+  await ui.context();
+  assert.match(ui.meta(), /更新失败/);
+  server.fetch = serve;
+  server.size = 2 * MiB;
+  ui.button('重试').dispatch('click');
+  await flush();
+  assert.notEqual(player(), first);
+  assert.doesNotMatch(ui.meta(), /更新失败|文件已变化/);
 });
 
 test('页面收掉：释放 blob:，停掉还在读的', async t => {

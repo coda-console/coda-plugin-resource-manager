@@ -137,6 +137,19 @@ test('obj：模型和上级目录的 .mtl 按来源给的地址取，.mtl 里的
   assert.equal(meta().textContent, '文件已变化');
 });
 
+test('obj：带 swapChanged 时，刷新发现大小变了直接换上新的', async t => {
+  const { preview, calls, files, meta } = await mounted(t, { 'm.obj': { text: 'v 0 0 0\n' } }, { swapChanged: true });
+  await preview.open('m.obj');
+  await flush();
+  await preview.refresh();
+  assert.equal(calls.models, 1);
+  files['m.obj'].text += 'v 1 1 1\n';
+  await preview.refresh();
+  await flush();
+  assert.equal(calls.models, 2);
+  assert.doesNotMatch(meta().textContent, /文件已变化/);
+});
+
 test('gltf：.bin 和贴图接在来源给的目录上', async t => {
   const { preview, calls, meta } = await mounted(t, { 'm.gltf': { text: '{"asset":{"version":"2.0"},"buffers":[{"uri":"../m.bin"}]}' } });
   await preview.open('m.gltf');

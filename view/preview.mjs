@@ -80,6 +80,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // titleInHead：false 时头部不放图标和文件名（页面外面已经显示了它们）。
 // open(path, scroll) 带了要恢复的位置时，返回的 Promise 在「位置用上了」时变 true（正文到了、已设好位置；读取失败不算，位置留着等重试），
 // 在「位置作废」时变 false（预览关了、改看别的文件）。读取被刷新、重载或 changed 作废时位置不丢：接替它的那次读取接着带上，用上才算完。
+// reopen()（标签页：同一个文件又被打开一次）是后台刷新加同样的 Promise：正文还在（没变、换了新内容、更新失败留着旧的）算用上；正文没了，留着清掉时的位置等重试。
 // 文件内查找（第 18.6 节、第 26.2 节）是预览自己的一部分，接在预览已有的生命周期上：open 换了文件、reload、stop、close 关查找；refresh 保留；release 不碰。
 // 页面只负责入口：canFind（有显示着的文本才有，富文本预览也有）、openFind()（⌘F、iPhone 的「查找」菜单项）。consumed(event)：这个按键已经被菜单消费了（菜单开着时的 Esc）。
 // selectionMenu(event, { path, text, startLine, endLine })：给了就接管正文里选中文字的右键（只有 Mac 传）；预览不知道菜单里是什么。
@@ -88,11 +89,11 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // HTML（html、htm、xhtml）读到字节后先 decodeHtmlBytes 解码，写回 result.text，预览和源码共用；解码失败退回源码（用读取时的 UTF-8 文本）并提示。
 // Markdown 和 HTML 正文先挂载，渲染结果里有本地图片才取口令，到了再给还没地址的图片补 src（第 27.2 节）；口令任务和图片回调由「正文版本」持有，换了正文或退场就作废。能当场给地址的来源（source.files）渲染时就带上地址。
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
-// 下面几项只有标签页传：findButton 头部放「查找」（有可查找的文字时才露出来）；offerRetry「文件已不存在」、取不到模型文件和音视频出错时也给「重试」；unpreviewableHint 不能预览时多说的一句；
-// attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式。
+// 下面几项只有标签页传：findButton 头部放「查找」（有可查找的文字时才露出来）；offerRetry「文件已不存在」、取不到模型文件和音视频出错时也给「重试」；swapChanged 刷新发现音视频、模型变了直接换上新的；unpreviewableHint 不能预览时多说的一句；
+// attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式（要重读的，读完再叫一次）。
 // canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 预览」按钮；canOpenInCoda 缺省为假，不放按钮，动作同行菜单「预览方式」里选 Coda，由页面给。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
-export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, unpreviewableHint = null, attachMedia = null, onMode = () => {} }) {
+export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, swapChanged = false, unpreviewableHint = null, attachMedia = null, onMode = () => {} }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
   const fileIcon = h('span', { class: 'pico', 'aria-hidden': 'true' });
   // 图标按钮：可访问名称和 Mac 的悬停提示都是 label；没有图标的退回文字。
@@ -151,8 +152,9 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
 
   let path = null, token = 0, shown = null, objectUrl = null; // shown：当前显示的 { size, mtimeMs }
   let opens = 0, stoppedAt = -1; // 打开次数和上一次停止时的次数：释放只在停止之后没有再打开过时才做（返回的退场还没结束又打开了）
-  let carry = null; // 待恢复的位置 { scroll, settle }：open 带进来，读取真正用上或作废后才清
+  let carry = null; // 待恢复的位置 { scroll, used, settle }：open、reopen 带进来，读取真正用上或作废后才清；scroll 为 null 时按换内容那一刻的位置
   const settle = used => { const c = carry; carry = null; c?.settle(used); };
+  const carryFor = scroll => { const next = { scroll }; next.used = new Promise(done => { next.settle = done; }); carry = next; return next.used; };
   let metaText = ' ', metaTitle = '', stale = null, changed = false; // stale：后台刷新失败的原因，此时正文还是上次的；changed：正在播放的文件变了，等用户点「重载」
   // 更新失败和文件已变化的提示占用元信息那一行，重试（重载）按钮在头部，所以正文不会被顶动。
   const paintMeta = () => {
@@ -198,7 +200,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       feedFind(false);
       return;
     }
-    load(false);
+    load(false).then(onMode); // 重读时正文是清掉的，读完再叫一次
   }
   let detach = null; // attachMedia 给的释放函数
   const stopMedia = () => {
@@ -328,8 +330,8 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   function failure(error, silent, retry) {
     if (error.stale) return;
     // 文件没了（后台刷新发现）：先释放，正文被换掉后，播放中的音视频和 3D 的画布不能继续占着。
-    if (error.code === ErrorCode.NOT_FOUND) { revoke(); shown = null; clearMarkdownState(); setTextShown(false); find.clearContent(); setMeta(' '); return notice('文件已不存在', path, offerRetry ? { label: '重试', run: retry } : null); }
-    if (silent && shown) return setStale(error.message); // 后台刷新失败：保留正文，提示原因
+    if (error.code === ErrorCode.NOT_FOUND) { if (carry) carry.scroll ??= { top: body.scrollTop, left: body.scrollLeft }; revoke(); shown = null; clearMarkdownState(); setTextShown(false); find.clearContent(); setMeta(' '); return notice('文件已不存在', path, offerRetry ? { label: '重试', run: retry } : null); }
+    if (silent && shown) { setStale(error.message); return settle(true); } // 后台刷新失败：保留正文，提示原因
     clearMarkdownState();
     setTextShown(false);
     find.clearContent(); // 整页重读失败：标记清掉，计数写「—」，之后再读成功就重新找
@@ -379,7 +381,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   }
 
   // 媒体文件（按扩展名）：返回 true 表示已经处理（显示、提示或已作废），false 表示这个文件走分块读取（宿主没有流式服务时的图片和模型，模型选了看文本时）。
-  // 刷新不打断播放：音视频和模型变了只在元信息行提示「文件已变化」，点「重载」才换；图片和提示页变了直接换。
+  // 刷新不打断播放：音视频和模型变了只在元信息行提示「文件已变化」，点「重载」才换（swapChanged 的直接换，那里的刷新都是用户自己点的）；图片和提示页变了直接换。
   async function loadMedia({ kind, preview }, silent, mark) {
     if (kind === 'model' && modes.state().mode === 'text') return false;
     const granted = await source.media(path);
@@ -387,8 +389,8 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     const { files, size, mtimeMs } = granted;
     if (files === null && preview && (kind === 'image' || kind === 'model')) return false;
     if (silent && shown) {
-      if (shown.size === size && shown.mtimeMs === mtimeMs) { changed = false; setStale(null); return true; }
-      if ((player && kind !== 'image') || (viewer && kind === 'model')) { changed = true; paintMeta(); return true; }
+      if (shown.size === size && shown.mtimeMs === mtimeMs) { changed = false; setStale(null); settle(true); return true; }
+      if (!swapChanged && ((player && kind !== 'image') || (viewer && kind === 'model'))) { changed = true; paintMeta(); return true; }
     }
     if (kind === 'model') { // 内容是不是文本，用模块现有的判断（读第一块）；不经查看器，没有 WebGL 的设备上文本模型也能切到文本看
       const first = mayBeText(path) ? await source.read(path, 0) : null;
@@ -421,7 +423,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
         onProgress: (got, total) => { if (mark() && !silent && total > TEXT_LIMIT / 4) setMeta(`读取中 ${formatSize(got)} / ${formatSize(total)}`); },
       });
       if (!mark() || result.cancelled) return;
-      if (result.same) return setStale(null);
+      if (result.same) { setStale(null); return settle(true); }
       if (result.kind === ContentKind.TEXT && openCategoryOf(path) === OpenCategory.HTML) {
         try { result.text = decodeHtmlBytes(result.bytes, result.truncated); } catch { result.decodeFailed = true; }
       }
@@ -452,12 +454,18 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       name.textContent = base;
       name.title = next;
       fileIcon.replaceChildren(icon(iconFor({ kind: EntryKind.FILE, name: base }), 22));
-      const used = scroll ? new Promise(done => { carry = { scroll, settle: done }; }) : null;
+      const used = scroll ? carryFor(scroll) : null;
       const read = load(false);
       return used ?? read;
     },
     copyPath,
     refresh() { return path === null ? undefined : load(true); },
+    // 前一次的位置还没用上（第一次还没读完、上次没读到）就接着等那一次。
+    reopen() {
+      const used = carry?.used ?? carryFor(null);
+      load(true);
+      return used;
+    },
     // 内容的来源变了（根目录换了位置）：旧正文不能留，也不能按元数据判断「没变」。
     reload() { find.close(); return path === null ? undefined : load(false); }, // 来源变了：查找也关
     // 停止（逻辑关闭，立即）：不再读、不再刷新，待恢复的位置结算；画面（正文、图片的 URL）留着，由 release 在退场结束时清掉。
@@ -484,6 +492,8 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       place(openCategoryOf(path) === OpenCategory.MARKDOWN ? { top: 0, left: 0 } : { line });
     },
     get mode() { return modes.state().mode; },
+    // 屏幕上有没有正文（重读还没回来、更新失败时旧正文算有）；有正文时位置已经摆好，scroll() 可以记。
+    get hasBody() { return shown !== null; },
     // 恢复的位置是图片都排好以后量的：这一版正文里还没到的图片让它立刻加载，每到一张重新摆一次。图片可能几秒后才到，
     // 全部到了或加载失败就不用再守，期间用户动过也不再管。
     holdTop(top) {

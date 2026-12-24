@@ -213,6 +213,43 @@ test('记过的照用：记了页内的图片在页内，记了 Coda 的 SVG、�
   assert.deepEqual(host.opened, inA('v.svg', 's.mp3', 'app.js'));
 });
 
+// 页内打开 m.md（Markdown 选的是「资源管理器」），依次点里面的链接，返回每个链接交给 coda.open 的东西和留在页内时预览的文件名。
+async function followLinks(t, names, state) {
+  const files = Object.fromEntries(names.map(name => [name, { text: 'x' }]));
+  const links = names.map(name => `[${name}](${name})`).join('\n\n');
+  const { page, host } = await open(t, { roots: { '/A': { ...files, 'm.md': { text: links } } }, state });
+  host.session('s1');
+  await flush();
+  const followed = {};
+  for (const [at, name] of names.entries()) {
+    await dbl(page, 'm.md');
+    const before = host.opened.length;
+    page.preview.find(node => node.tagName === 'A')[at].dispatch('click');
+    await flush();
+    followed[name] = host.opened[before] ?? page.preview.find(node => node.classList.contains('pname'))[0].textContent;
+    if (visible(page.preview)) await back(page);
+  }
+  return followed;
+}
+
+test('页内文档里的链接：没选过方式的代码、SVG、按文件名认得的文本留在页内', async t => {
+  const names = ['example.js', 'v.svg', 'LICENSE'];
+  assert.deepEqual(await followLinks(t, names, savedInline('markdown')), { 'example.js': 'example.js', 'v.svg': 'v.svg', LICENSE: 'LICENSE' });
+});
+
+test('页内文档里的链接：图片、PDF、Office、iWork 交给 Coda，白板进 Artifacts', async t => {
+  const names = ['a.png', 'r.pdf', 'w.docx', 'k.key', 'a.board.json'];
+  assert.deepEqual(await followLinks(t, names, savedInline('markdown')), {
+    ...Object.fromEntries(names.slice(0, -1).map(name => [name, `file:///A/${name}`])),
+    'a.board.json': { plugin: 'coda-artifacts', view: 'board', args: { path: '/A/a.board.json' } },
+  });
+});
+
+test('页内文档里的链接：选过方式的照选过的，SVG 没单独选过跟着图片走', async t => {
+  const state = { ...savedCoda(), openWith: { markdown: 'inline', text: 'coda', image: 'coda' } };
+  assert.deepEqual(await followLinks(t, ['example.js', 'v.svg'], state), { 'example.js': 'file:///A/example.js', 'v.svg': 'file:///A/v.svg' });
+});
+
 test('文件地址逐段编码：空格、中文、#、?、%', () => {
   assert.equal(fileUrl('/Users/a b/中文 #1?100%.txt'), 'file:///Users/a%20b/%E4%B8%AD%E6%96%87%20%231%3F100%25.txt');
 });

@@ -20,9 +20,9 @@ const raw = quiet(() => coda.getState());
 const saved = raw?.v === 1 ? { top: num(raw.top), left: num(raw.left), mode: raw.mode, time: num(raw.time), line: raw.line } : null;
 
 const lineOf = args => (Number.isInteger(args?.file?.line) && args.file.line > 0 ? args.file.line : null);
-let line = lineOf(coda.args);
+let line = lineOf(coda.args); // 记下的行号：已经到过的那一行
+let wanted = null; // 又打开时要去的行号，到了才算数
 let time = saved?.time ?? 0; // 音视频放到第几秒
-let placed = false; // 内容到了、位置也摆好了才记，免得用空白页面的位置盖掉记录
 
 // ---- 链接 ----
 const failed = (error, what) => hint.show(`打不开${what}：${error?.message ?? '未知原因'}`);
@@ -44,6 +44,7 @@ const preview = mountPreview($('preview'), {
   source,
   copy: text => coda.copy(text),
   titleInHead: false, copyInHead: false, findButton: true, offerRetry: true, // 文件名、下载、分享归 Coda
+  swapChanged: true,
   unpreviewableHint: '可以在右上角「⋯」里换成「内置预览」。',
   attachMedia: coda.platform === 'mac' ? attachBuffered : null,
   onMode: () => queueSave(),
@@ -60,7 +61,7 @@ function queueSave() {
 function saveNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (placed) quiet(() => coda.setState({ v: 1, ...preview.scroll(), mode: preview.mode, time, line }));
+  if (preview.hasBody) quiet(() => coda.setState({ v: 1, ...preview.scroll(), mode: preview.mode, time, line }));
 }
 preview.onScroll(queueSave);
 // 媒体事件不冒泡，在捕获阶段听。元素清空时（换文件、重载）也会报进度 0，那时 readyState 是 0。
@@ -70,7 +71,7 @@ for (const type of ['timeupdate', 'seeked', 'pause']) {
 }
 coda.on('visibility', visible => { if (!visible) saveNow(); });
 // 页面收掉：停止读取、释放 blob:。
-window.addEventListener('pagehide', () => { saveNow(); placed = false; preview.close(); });
+window.addEventListener('pagehide', () => { saveNow(); preview.close(); });
 
 // ---- 打开 ----
 // 带着和记录里不一样的行号才跳过去；一样的分不清是切回标签还是又点了一次链接，回到上次的位置。
@@ -82,16 +83,19 @@ const mode = !jump ? saved?.mode : category === OpenCategory.HTML ? 'source' : n
 preview.open(file.name, to, { mode, line }).then(used => {
   if (!used) return;
   if (to.top) preview.holdTop(to.top);
-  placed = true;
   queueSave();
 });
 
-// 页面露着时同一个文件又被打开：重读，没变什么都不动；带了行号就到那一行。
-coda.on('context', async ({ args }) => {
-  line = lineOf(args);
-  await preview.refresh();
-  if (line !== null) preview.toLine(line);
-  queueSave();
+// 页面露着时同一个文件又被打开：重读，没变什么都不动；带了行号就到那一行。正文没读到时，读到了才到那一行；期间再打开，以后来的行号为准。
+coda.on('context', ({ args }) => {
+  saveNow(); // 刚滚到的位置先记下：正文可能马上被清掉
+  wanted = lineOf(args);
+  preview.reopen().then(used => {
+    if (!used) return;
+    if (wanted !== null) preview.toLine(wanted);
+    line = wanted;
+    queueSave();
+  });
 });
 
 // ⌘F：能查找的文本打开查找条，同页内。

@@ -160,7 +160,7 @@ const preview = mountPreview($('preview'), {
       () => { if (mine === epoch) hint.show('没能复制邮箱'); },
     );
   },
-  openRelative: relPath => openFile(relPath),
+  openRelative: relPath => openFile(relPath, { via: linkWayOf(relPath) }),
 });
 // 属性页：页内一层。
 let infoOpen = false;
@@ -208,14 +208,17 @@ function openInline(path, { select = true } = {}) {
   model.openFile(path, { select });
 }
 // 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的见 protocol.mjs 的 defaultOpenWith。
-const openModeOf = path => {
-  const category = openCategoryOf(path);
-  const saved = persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);
-  return saved ?? defaultOpenWith(path);
-};
+const savedModeOf = category => persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);
+const openModeOf = path => savedModeOf(openCategoryOf(path)) ?? defaultOpenWith(path);
 const canOpenExternal = path => typeof coda.open === 'function' && model.ready && Boolean(model.root?.path) && canOpenInCoda(path);
 // 点一下会用的方式：白板永远进 Artifacts，别的按类别。
 const wayOf = path => (isBoard(path) ? ARTIFACTS : openModeOf(path));
+// 页内文档（Markdown、HTML）里的链接：没选过的只有图片（不含 SVG）、PDF、Office、iWork 交给 Coda，其余留在页内。
+const linkWayOf = path => {
+  if (isBoard(path)) return ARTIFACTS;
+  const category = openCategoryOf(path);
+  return savedModeOf(category) ?? (category === OpenCategory.IMAGE || category === OpenCategory.DOCUMENT ? OpenWith.CODA : OpenWith.INLINE);
+};
 // 打开文件的统一入口（目录树、图标视图和搜索结果）。
 // 走 coda.open 时复用单在途串行队列，失败退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
 // select 为假（搜索结果）时走页内预览只设预览，不改 model.selected。chosen：这次的方式是用户刚选的。
