@@ -29,7 +29,6 @@
       { "id": "files", "title": "资源管理器", "entry": "view/index.html", "in": ["side"], "icon": "folder", "frame": "canvas" },
       { "id": "file", "title": "文件", "entry": "view/file.html", "frame": "canvas" },
       { "id": "tab-markdown", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
-      { "id": "tab-html", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
       { "id": "tab-media", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
       { "id": "tab-model", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
       { "id": "tab-text-1", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
@@ -39,7 +38,6 @@
     ],
     "fileViewers": [
       { "view": "tab-markdown", "extensions": ["md", "markdown", "mdx"] },
-      { "view": "tab-html", "extensions": ["html", "htm", "xhtml"] },
       { "view": "tab-media", "extensions": ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "m4v", "mov", "webm"] },
       { "view": "tab-model", "extensions": ["glb", "gltf", "stl", "obj", "ply", "3mf"] },
       { "view": "tab-text-1", "extensions": ["txt", "text", "csv", "tsv", "json", "jsonc", "json5", "yaml", "yml", "xml", "plist", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx"] },

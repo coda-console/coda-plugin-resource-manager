@@ -11,7 +11,6 @@ const manifest = JSON.parse(await readFile(new URL('../package.json', import.met
 // 发布以后后缀不能换视图（换了，选过我们的人会掉回内置预览）：这张对照写死，改动要有意。
 const PINNED = {
   'tab-markdown': ['md', 'markdown', 'mdx'],
-  'tab-html': ['html', 'htm', 'xhtml'],
   'tab-media': ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'aiff', 'aif', 'caf', 'mp4', 'm4v', 'mov', 'webm'],
   'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf'],
   'tab-text-1': ['txt', 'text', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml', 'plist', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx'],
@@ -29,7 +28,14 @@ test('后缀到视图的对照和写死的一致；一个后缀只在一个视�
 });
 
 test('表里的后缀都能交给 Coda', () => {
-  for (const extension of Object.values(TAB_VIEWERS).flat()) assert.ok(canOpenInCoda(`a.${extension}`), extension);
+  for (const extension of TAB_TABLE.flatMap(row => row.extensions)) assert.ok(canOpenInCoda(`a.${extension}`), extension);
+});
+
+test('HTML 不登记（标签里由 Coda 画），默认仍进标签', () => {
+  for (const name of ['a.html', 'b.htm', 'c.xhtml']) {
+    assert.equal(defaultOpenWith(name), OpenWith.CODA, name);
+    assert.ok(!Object.values(TAB_VIEWERS).flat().includes(name.slice(2)), name);
+  }
 });
 
 // 改表里一行「由谁画」，登记和默认一起跟着变；别的行不动。
