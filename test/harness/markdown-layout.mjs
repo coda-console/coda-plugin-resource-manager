@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inPage } from '../support/fake.mjs';
 
 const chromePath = process.argv[2] ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const DEBUG_PORT = 9335;
@@ -38,6 +39,9 @@ try {
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(resolve => ws.addEventListener('open', resolve));
   ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } });
+  // 侧栏里要在页内看预览：每页载入前先存好「资源管理器」的选择。
+  await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('harness-state:files', ${JSON.stringify(JSON.stringify(inPage()))})` });
 
   const go = async (view, width, height, platform, query, safe = '0,0,0,0') => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: platform === 'ios' });

@@ -16,7 +16,7 @@ import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { pageSource } from './source.mjs';
 import { mountPress, onMotionChange, reducedMotion } from './press.mjs';
-import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
+import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, defaultOpenWith, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
 import { createRestore, createTrail } from './restore.mjs';
 import { createSearch } from './search.mjs';
 import { mountSearchbar } from './searchbar.mjs';
@@ -28,7 +28,7 @@ const coda = window.coda;
 const $ = id => document.getElementById(id);
 const quiet = fn => { try { return fn(); } catch { return undefined; } };
 const hasToolbar = typeof coda.toolbar === 'function' && coda.platform === 'mac';
-// 两端都在资源页里打开文件、切到预览（第 16 节）：iPhone 轻点打开、系统返回关掉，Mac 照 Finder 单击选中、双击打开，键盘接在目录树和图标视图的滚动容器上。
+// 两端点文件走同一套（第 16 节）：在页内看时资源页切到预览。iPhone 轻点打开、系统返回关掉，Mac 照 Finder 单击选中、双击打开，键盘接在目录树和图标视图的滚动容器上。
 const isIOS = coda.platform === 'ios';
 
 let persisted = parseState(quiet(() => coda.getState()));
@@ -184,7 +184,7 @@ function openInView(path) {
       if (mine === epoch) hint.show(`打不开文件：${error?.message ?? '未知原因'}`);
     });
 }
-// 两端都在页内打开：model.openFile 设 selected 和 opened，经 onChange 切到预览。iPhone 触屏没有键盘焦点，不交焦点；
+// 页内打开两端一样：model.openFile 设 selected 和 opened，经 onChange 切到预览。iPhone 触屏没有键盘焦点，不交焦点；
 // 快速两次轻点：第一次已切到预览，目录树 .off 不接指针事件，第二次落不到条目上。
 // 交给 Coda 或 Artifacts 打开走 external.mjs 的单在途串行队列（和独立窗口共用）：
 // 换会话、根目录变化、切目录、打开属性页、改开页内文件、关预览时作废，防止旧操作晚完成或晚失败覆盖新状态。
@@ -207,9 +207,7 @@ function openInline(path, { select = true } = {}) {
   note({ kind: 'push', from: mode(), to: 'preview' });
   model.openFile(path, { select });
 }
-// 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的，图片（SVG 除外）和 PDF、Office、iWork 交给 Coda，其余走资源管理器页内预览。
-const CODA_BY_DEFAULT = new Set([OpenCategory.IMAGE, OpenCategory.DOCUMENT]);
-const defaultOpenWith = path => (CODA_BY_DEFAULT.has(openCategoryOf(path)) ? OpenWith.CODA : OpenWith.INLINE);
+// 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的见 protocol.mjs 的 defaultOpenWith。
 const openModeOf = path => {
   const category = openCategoryOf(path);
   const saved = persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);

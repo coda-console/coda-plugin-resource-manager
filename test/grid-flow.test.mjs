@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { activate } from '../main.mjs';
 import { loadApp } from './support/dom.mjs';
-import { checkoutOf, deferred, fakeCoda, tempDir, waitFor } from './support/fake.mjs';
+import { checkoutOf, deferred, fakeCoda, inPage, tempDir, waitFor } from './support/fake.mjs';
 
 const body = page => page.grid.find(node => node.classList.contains('gbody'))[0];
 const names = page => page.grid.find(node => node.classList.contains('gi')).map(node => node.textContent);
@@ -22,7 +22,7 @@ async function mountGrid(t, fake, { platform = 'mac', state, saved = [], back } 
   page = await loadApp(t, {
     platform, postMessage: message => view.send(message), on: (name, fn) => { events[name] = fn; }, copy: () => {},
     ...(back ? { back: titles => calls.back.push(titles) } : {}),
-    getState: () => state, setState: value => saved.push(JSON.parse(JSON.stringify(value))), open: () => {}, close: () => {},
+    getState: () => inPage(state), setState: value => saved.push(JSON.parse(JSON.stringify(value))), open: () => {}, close: () => {},
   });
   Object.assign(body(page), { clientWidth: 300, clientHeight: 240 });
   ready.resolve();

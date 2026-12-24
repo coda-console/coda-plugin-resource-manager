@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { activate } from '../main.mjs';
 import { loadApp } from './support/dom.mjs';
-import { checkoutOf, deferred, fakeCoda, tempDir, waitFor } from './support/fake.mjs';
+import { checkoutOf, deferred, fakeCoda, inPage, tempDir, waitFor } from './support/fake.mjs';
 
 const COUNT = 1000; // 名字取长一点，带上大小和修改时间后一页（96 KiB）放不下，需要两页
 const name = i => `file-${String(i).padStart(4, '0')}-${'x'.repeat(80)}.txt`;
@@ -18,7 +18,7 @@ async function mountTree(t, fake, state, opened) {
   view.listen(message => ready.promise.then(() => queueMicrotask(() => page.post(message))));
   page = await loadApp(t, {
     platform: 'ios', postMessage: message => view.send(message), on: (name, fn) => { events[name] = fn; }, back: () => {}, copy: () => {},
-    getState: () => state, setState: value => saved.push(JSON.parse(JSON.stringify(value))),
+    getState: () => inPage(state), setState: value => saved.push(JSON.parse(JSON.stringify(value))),
     open: args => { opened.push(args); }, close: () => {},
   });
   ready.resolve();

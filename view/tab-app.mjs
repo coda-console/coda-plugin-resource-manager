@@ -26,12 +26,18 @@ let placed = false; // 内容到了、位置也摆好了才记，免得用空白
 
 // ---- 链接 ----
 const failed = (error, what) => hint.show(`打不开${what}：${error?.message ?? '未知原因'}`);
-// 旧客户端不认隔壁文件的地址，报错里带着我们交过去的那个地址。
-const linkRefusal = (error, address) => (String(error?.message).includes(address) ? '更新 Coda 后才能打开这个链接' : `打不开链接：${error?.message ?? '未知原因'}`);
+const refused = reason => `打不开链接：${reason ?? '未知原因'}`;
+// 报错里带着我们交过去的地址时，可能是 Coda 旧，也可能是链接本身不对：这个文件读得到，才是前一种。
+async function linkRefusal(error, relative, address) {
+  if (!String(error?.message).includes(address)) return refused(error?.message);
+  if (relative.endsWith('/')) return refused('这是文件夹');
+  try { await source.media(relative); } catch (unread) { return refused(unread.message); }
+  return '更新 Coda 后才能打开这个链接';
+}
 async function openNeighbor(target) {
   const [relative, suffix = ''] = target.split('\n');
   const address = source.files.url(relative);
-  try { await coda.open(address + suffix); hint.hide(); } catch (error) { hint.show(linkRefusal(error, address)); }
+  try { await coda.open(address + suffix); hint.hide(); } catch (error) { hint.show(await linkRefusal(error, relative, address)); }
 }
 
 const preview = mountPreview($('preview'), {

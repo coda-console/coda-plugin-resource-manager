@@ -275,7 +275,7 @@ test('链接：隔壁文件交给 Coda 打开，带行号的接 #L；图片用�
 
 test('链接打不开：旧客户端的报错带着我们的地址，提示更新 Coda；别的原因照说', async t => {
   let reason;
-  const ui = await tab(t, { name: 'a.md', files: { 'a.md': LINKS }, open: async address => { throw new Error(reason(address)); } });
+  const ui = await tab(t, { name: 'a.md', files: { 'a.md': LINKS, 'b c.md': 'b\n' }, open: async address => { throw new Error(reason(address)); } });
   for (const [say, expected] of [
     [address => `打不开 ${address}`, '更新 Coda 后才能打开这个链接'],
     [address => `打不开 ${address.split('#')[0]}`, '更新 Coda 后才能打开这个链接'],
@@ -290,6 +290,29 @@ test('链接打不开：旧客户端的报错带着我们的地址，提示更�
   ui.all('A')[2 + 1].dispatch('click'); // 外部链接
   await flush();
   assert.equal(ui.hint(), '打不开链接：系统拒绝');
+});
+
+// 报错里带着我们的地址时的三种提示。
+async function refusal(t, link) {
+  const ui = await tab(t, { name: 'a.md', files: { 'a.md': `${link}\n`, 'ok.md': 'ok\n' }, open: async address => { throw new Error(`打不开 ${address}`); } });
+  const before = ui.server.requests.length;
+  ui.all('A')[0].dispatch('click');
+  await flush();
+  return { hint: ui.hint(), requests: ui.server.requests.slice(before) };
+}
+
+test('链接打不开：这个文件读得到，才提示更新 Coda', async t => {
+  const { hint, requests } = await refusal(t, '[在](ok.md#L2)');
+  assert.equal(hint, '更新 Coda 后才能打开这个链接');
+  assert.deepEqual(requests.map(r => [r.method, r.url]), [['HEAD', addressOf('ok.md')]]);
+});
+
+test('链接打不开：链到文件夹的直接说，不发请求', async t => {
+  assert.deepEqual(await refusal(t, '[目录](sub/#L2)'), { hint: '打不开链接：这是文件夹', requests: [] });
+});
+
+test('链接打不开：读不到这个文件时说读不到的原因', async t => {
+  assert.equal((await refusal(t, '[没有](gone.md)')).hint, '打不开链接：没有这个文件');
 });
 
 // ---- 音视频 ----

@@ -83,7 +83,7 @@ const MEDIA_TYPES = {
 };
 // 模型的伴随文件：服务要供应（gltf 的 .bin、obj 的 .mtl），但页面不把它们当媒体预览（.mtl 仍是文本，.bin 仍是二进制）。
 const COMPANION_TYPES = { bin: 'application/octet-stream', mtl: 'text/plain; charset=utf-8' };
-// 文件打开偏好的类别：打开方式按类别记忆，没记过的默认值见 view/app.mjs 的 defaultOpenWith。
+// 文件打开偏好的类别：打开方式按类别记忆，没记过的默认值见下面的 defaultOpenWith。
 export const OpenCategory = Object.freeze({
   MARKDOWN: 'markdown',
   HTML: 'html',
@@ -100,7 +100,7 @@ export const OpenWith = Object.freeze({ INLINE: 'inline', CODA: 'coda' });
 export const isBoard = path => /[^/]\.board\.json$/.test(path);
 const HTML_EXTS = new Set(['html', 'htm', 'xhtml']);
 const DOCUMENT_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pages', 'numbers', 'key']);
-// 按文本认得的扩展名（mtl 是 obj 的材质文件，本身是文本）。其中在下面 CODA_REFUSED 里的仍然不交给 Coda。
+// 按文本认得的扩展名（mtl 是 obj 的材质文件，本身是文本）。
 const CODA_TEXT_EXTS = new Set([
   'txt', 'text', 'rtf', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml', 'xhtml', 'plist', 'html', 'htm', 'css', 'scss', 'sass', 'less',
   'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'mts', 'cts', 'py', 'pyw', 'pyi', 'go', 'rs', 'swift', 'java', 'kt', 'kts', 'c', 'h', 'cc', 'cpp', 'cxx',
@@ -114,23 +114,26 @@ const CODA_TEXT_NAMES = new Set([
   'readme', 'changelog', 'contributing', 'authors', 'vagrantfile', 'procfile',
   '.editorconfig', '.npmrc', '.nvmrc', '.dockerignore', '.prettierrc', '.eslintrc', '.babelrc',
 ]);
-// 故意排除、不交给 Coda 的：Coda 按系统的类型把 .ts、.mts 当成视频，拒绝 .plist、.bin、.3mf（设计 docs/design/phase-4.md 第 6 节）。
-const CODA_REFUSED = new Set(['ts', 'mts', 'plist', 'bin', '3mf']);
 // 查证过 Coda 播放器不支持的视频：按扩展名直接不预览，不读字节（mkv 容器不支持，avi 的 canPlayType 说 maybe 但实际报错）。
 const NO_PREVIEW = new Set(['mkv', 'avi']);
 
-// 标签里由我们画的后缀（设计 docs/design/phase-5.md 第 6 节）：视图 → 后缀，清单里的 views、fileViewers 和模块登记的视图都以它为准。
+// Coda 右栏标签里的查看器（设计 docs/design/phase-5.md 第 6 节）。登记和没选过时的默认方式都出自这张表，每一行写明由谁画：
+// ours 我们画（登记，默认进标签）；coda 由 Coda 画（不登记，默认仍进标签）；page 退回页内（不登记，默认在页内）。
 // 后缀发布以后不能换视图：Coda 记的是「这个后缀用哪个视图」，换了，选过我们的人会掉回内置预览。要加后缀，放进还有空位的视图。
-export const TAB_VIEWERS = Object.freeze(Object.fromEntries(Object.entries({
-  'tab-markdown': 'md markdown mdx',
-  'tab-html': 'html htm xhtml',
-  'tab-media': 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm',
-  'tab-model': 'glb gltf stl obj ply 3mf',
-  'tab-text-1': 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx',
-  'tab-text-2': 'ts tsx mts cts py pyw pyi go rs swift java kt kts c h cc cpp cxx hpp hh',
-  'tab-text-3': 'm mm cs php rb erb lua r pl pm dart scala vue sh bash zsh fish mk dockerfile diff',
-  'tab-text-4': 'patch graphql gql sql toml ini cfg mod sum gradle lock log mtl',
-}).map(([view, extensions]) => [view, Object.freeze(extensions.split(' '))])));
+export const DrawnBy = Object.freeze({ OURS: 'ours', CODA: 'coda', PAGE: 'page' });
+export const TAB_TABLE = Object.freeze([
+  ['tab-markdown', DrawnBy.OURS, 'md markdown mdx'],
+  ['tab-html', DrawnBy.OURS, 'html htm xhtml'],
+  ['tab-media', DrawnBy.OURS, 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm'],
+  ['tab-model', DrawnBy.OURS, 'glb gltf stl obj ply 3mf'],
+  ['tab-text-1', DrawnBy.OURS, 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx'],
+  ['tab-text-2', DrawnBy.OURS, 'ts tsx mts cts py pyw pyi go rs swift java kt kts c h cc cpp cxx hpp hh'],
+  ['tab-text-3', DrawnBy.OURS, 'm mm cs php rb erb lua r pl pm dart scala vue sh bash zsh fish mk dockerfile diff'],
+  ['tab-text-4', DrawnBy.OURS, 'patch graphql gql sql toml ini cfg mod sum gradle lock log mtl'],
+].map(([view, drawnBy, extensions]) => Object.freeze({ view, drawnBy, extensions: Object.freeze(extensions.split(' ')) })));
+// 要登记的：视图 → 后缀。清单里的 views、fileViewers 和模块登记的视图都以它为准。
+export const tabViewersOf = table => Object.freeze(Object.fromEntries(table.filter(row => row.drawnBy === DrawnBy.OURS).map(row => [row.view, row.extensions])));
+export const TAB_VIEWERS = tabViewersOf(TAB_TABLE);
 
 function extensionOf(name) {
   const str = String(name);
@@ -146,6 +149,12 @@ export function mediaOf(name) {
   if (NO_PREVIEW.has(ext)) return { kind: 'video', type: null, preview: false };
   const entry = Object.hasOwn(MEDIA_TYPES, ext) ? MEDIA_TYPES[ext] : null;
   return entry ? { kind: entry[0], type: entry[1], preview: true } : null;
+}
+
+// 按文件名认得的文本：LICENSE、Makefile、.env 这些。
+function isTextName(name) {
+  const base = basenameLower(name);
+  return CODA_TEXT_NAMES.has(base) || isEnvName(base);
 }
 
 // 按扩展名归类用于记忆打开方式（OpenCategory 之一）。
@@ -178,14 +187,23 @@ export function servedType(name) {
 }
 
 // 能不能交给 Coda 打开（行菜单的「预览方式」、「不预览」页的按钮、独立窗口的退路、默认和记下的打开方式），和流式服务供应什么无关。
-// 能放的音视频、图片、3D、文档、Markdown、HTML、按扩展名或文件名认得的文本都行，CODA_REFUSED 里的除外。宿主有没有 coda.open、根目录是否就绪由各页面自己查。
+// 能放的音视频、图片、3D、文档、Markdown、HTML、按扩展名或文件名认得的文本都行，.bin 除外。宿主有没有 coda.open、根目录是否就绪由各页面自己查。
 export function canOpenInCoda(name) {
   const ext = extensionOf(name);
-  if (CODA_REFUSED.has(ext)) return false;
+  if (ext === 'bin') return false;
   const media = mediaOf(name);
   if (media) return media.preview;
-  const base = basenameLower(name);
-  return CODA_TEXT_NAMES.has(base) || isEnvName(base) || MARKDOWN_EXTS.includes(ext) || DOCUMENT_EXTS.has(ext) || CODA_TEXT_EXTS.has(ext);
+  return isTextName(name) || MARKDOWN_EXTS.includes(ext) || DOCUMENT_EXTS.has(ext) || CODA_TEXT_EXTS.has(ext);
+}
+
+// 没选过时的打开方式（设计 docs/design/phase-5.md 第 2 节），白板另算。表里有的后缀照那一行；
+// 表外的图片（含 SVG）、PDF、Office、iWork 和按文件名认得的文本进标签（Coda 画）；其余（rtf、二进制、认不出的）在页内。
+export function defaultOpenWith(name, table = TAB_TABLE) {
+  const ext = extensionOf(name), row = table.find(({ extensions }) => extensions.includes(ext));
+  if (row) return row.drawnBy === DrawnBy.PAGE ? OpenWith.INLINE : OpenWith.CODA;
+  const category = openCategoryOf(name);
+  return category === OpenCategory.IMAGE || category === OpenCategory.SVG || category === OpenCategory.DOCUMENT || isTextName(name)
+    ? OpenWith.CODA : OpenWith.INLINE;
 }
 
 // 相对路径的规则只在这一处：模块（lib/paths.mjs）校验请求，页面恢复保存的 cwd 时用同一个函数。

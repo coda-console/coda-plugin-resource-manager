@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { HIGHLIGHT_LIMIT } from '../../view/highlight.mjs';
 import { KINDS } from '../../view/icons.mjs';
+import { inPage } from '../support/fake.mjs';
 
 const chromePath = process.argv[2] ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const DEBUG_PORT = 9334, STARTUP_MS = 60000;
@@ -181,7 +182,8 @@ async function open(size, platform, theme, { keep = false, state = null, extra =
     await until(`location.pathname === '/view/index.html' && location.search === '' && document.readyState !== 'loading' && typeof coda !== 'undefined'`, '空白页载入');
     await evaluate('coda.setState = () => {}; sessionStorage.clear()');
   }
-  if (state) await evaluate(`sessionStorage.setItem('harness-state:files', ${JSON.stringify(JSON.stringify(state))})`); // 空白页离开时的 pagehide 不能再把状态存回去
+  const seed = state || !keep ? inPage(state ?? undefined) : null; // 这里要在页内看预览：先存好「资源管理器」的选择
+  if (seed) await evaluate(`sessionStorage.setItem('harness-state:files', ${JSON.stringify(JSON.stringify(seed))})`); // 空白页离开时的 pagehide 不能再把状态存回去
   await send('Page.navigate', { url });
   // navigate 返回时新页还没接手：只查行会被上一页（它的行还在）骗过去，要先等地址里的时间戳是新页的。
   await until(`new URLSearchParams(location.search).get('t') === '${stamp}'`, '新页载入');

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadApp, loadFileApp, visible } from './support/dom.mjs';
-import { flush } from './support/fake.mjs';
+import { flush, inPage } from './support/fake.mjs';
 
 const PAGE = 3;
 const NAMES = Array.from({ length: 8 }, (_, i) => `f${i}.txt`); // 8 个文件，每页 3 条
@@ -28,7 +28,7 @@ async function open(t, { platform = 'ios', coda = {}, state } = {}) {
     on: (name, fn) => { events[name] = fn; if (name === 'visibility') visibility.push(fn); },
     back: titles => calls.back.push(titles),
     copy: () => {},
-    getState: () => state,
+    getState: () => inPage(state),
     setState: value => saved.push(JSON.parse(JSON.stringify(value))),
     open: args => { calls.open.push(args); return calls.result?.(); },
     close: () => { calls.close++; },

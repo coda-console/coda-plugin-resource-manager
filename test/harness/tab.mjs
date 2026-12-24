@@ -84,6 +84,7 @@ const files = {
     ...Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 段：这一段的文字足够长，在窄屏里会折成两行，让每一段都有自己的高度。\n`),
   ].join('\n')),
   'shot.png': png(320, 200),
+  'list #1.txt': Buffer.from('清单\n'),
   'page.html': Buffer.from('<!doctype html>\n<title>示例页</title>\n<h1>示例页</h1>\n<p>一段说明文字，带 <strong>加粗</strong> 和 <a href="src/app.js#L10">隔壁的链接</a>。</p>\n<ul>\n<li>第一项</li>\n<li>第二项</li>\n</ul>\n<table><tr><th>名字</th><th>值</th></tr><tr><td>甲</td><td>1</td></tr></table>\n'),
   'clip.webm': video,
   'tone.wav': wav(3),

@@ -44,10 +44,11 @@ export function tabSource({ name, url }) {
       const res = await get(files.url(path), { method: 'HEAD' });
       return { size: Number(res.headers.get('content-length')), mtimeMs: null, files };
     },
-    // 相对目标原样返回（链接的悬停提示就是它），行号另起一行接在后面：文件名里不会有换行，和名字里的 #、: 分得开。
+    // 相对目标原样返回（链接的悬停提示就是它），# 后面的部分另起一行接在后面：文件名里不会有换行，和名字里的 #、: 分得开。
+    // 算不算行号由 Coda 认，认不出的（比如标题）它从头打开。
     resolve(_path, relative, fragment) {
       if (relative.startsWith('/')) return null; // obj 的 mtllib 原文没经过富文本那道检查
-      return /^L[1-9]\d*$/.test(fragment ?? '') ? `${relative}\n#${fragment}` : relative;
+      return fragment ? `${relative}\n#${fragment}` : relative;
     },
   };
 }

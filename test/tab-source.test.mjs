@@ -112,13 +112,25 @@ test('隔壁文件的地址以文件的地址为基准，每一段先编码：�
   assert.equal(source.files.url('a.md'), OWN);
 });
 
-test('链接目标：原样给相对路径（悬停提示看得懂），行号和名字里的 # 分得开；别的片段和查询参数去掉；/ 开头的不认', t => {
+test('链接目标：原样给相对路径（悬停提示看得懂），# 后面的和名字里的 # 分得开；查询参数去掉；/ 开头的不认', t => {
   const { source } = opened(t, 'x', 'a.md');
   const link = href => resolveRelativePath('a.md', href, source.resolve, true);
   assert.equal(link('b.md'), 'b.md');
   assert.equal(link('b.md#L12'), 'b.md\n#L12');
   assert.equal(link('a%23L3.md'), 'a#L3.md');
-  assert.equal(link('%E5%9B%BE%20.md?raw=1#usage'), '图 .md');
+  assert.equal(link('%E5%9B%BE%20.md?raw=1#usage'), '图 .md\n#usage');
   assert.equal(source.resolve('m.obj', '/etc/m.mtl'), null);
   assert.equal(addressOf('b.md'), source.files.url(link('b.md')));
 });
+
+for (const [what, href, target] of [
+  ['只有行号数字', 'b.md#12', 'b.md\n#12'],
+  ['行号区间', 'b.md#L12-L20', 'b.md\n#L12-L20'],
+  ['标题', 'b.md#安装', 'b.md\n#安装'],
+  ['空的', 'b.md#', 'b.md'],
+]) {
+  test(`链接里 # 后面的部分原样接上：${what}`, t => {
+    const { source } = opened(t, 'x', 'a.md');
+    assert.equal(resolveRelativePath('a.md', href, source.resolve, true), target);
+  });
+}

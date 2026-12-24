@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { activate } from '../main.mjs';
-import { TAB_VIEWERS } from '../view/protocol.mjs';
+import { DrawnBy, OpenWith, TAB_TABLE, TAB_VIEWERS, canOpenInCoda, defaultOpenWith, tabViewersOf } from '../view/protocol.mjs';
 import { fakeCoda, flush } from './support/fake.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -27,6 +27,26 @@ test('后缀到视图的对照和写死的一致；一个后缀只在一个视�
   assert.ok(Object.keys(TAB_VIEWERS).length <= 10);
   for (const extensions of Object.values(TAB_VIEWERS)) assert.ok(extensions.length <= 20);
 });
+
+test('表里的后缀都能交给 Coda', () => {
+  for (const extension of Object.values(TAB_VIEWERS).flat()) assert.ok(canOpenInCoda(`a.${extension}`), extension);
+});
+
+// 改表里一行「由谁画」，登记和默认一起跟着变；别的行不动。
+for (const [title, drawnBy, registered, way] of [
+  ['我们画：登记，默认进标签', DrawnBy.OURS, true, OpenWith.CODA],
+  ['Coda 画：不登记，默认仍进标签', DrawnBy.CODA, false, OpenWith.CODA],
+  ['退回页内：不登记，默认在页内', DrawnBy.PAGE, false, OpenWith.INLINE],
+]) {
+  test(title, () => {
+    const table = TAB_TABLE.map(row => (row.view === 'tab-html' ? { ...row, drawnBy } : row));
+    const viewers = tabViewersOf(table);
+    assert.equal('tab-html' in viewers, registered);
+    assert.equal(defaultOpenWith('a.HTML', table), way);
+    assert.deepEqual(viewers['tab-markdown'], PINNED['tab-markdown']);
+    assert.equal(defaultOpenWith('a.md', table), OpenWith.CODA);
+  });
+}
 
 test('清单里的视图、查看器和那张表一致，engines.coda 够登记查看器', () => {
   assert.deepEqual(Object.fromEntries(manifest.contributes.fileViewers.map(({ view, extensions }) => [view, extensions])), TAB_VIEWERS);
