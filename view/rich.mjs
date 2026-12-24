@@ -6,7 +6,8 @@
 import { h } from './dom.mjs';
 import { HIGHLIGHT_LIMIT, appendAll, hasLanguage, hasLongLine, highlight } from './highlight.mjs';
 import { languageOf } from './languages.mjs';
-import { hasControl, joinRelative, mediaOf, splitRelative } from './protocol.mjs';
+import { MAX_PATH, hasControl, mediaOf } from './protocol.mjs';
+import { joinBeside } from './source.mjs';
 
 // 块标签和单元格标签：块的边界对应换行，单元格的边界对应制表符，选区提取要分得开；查找里两种边界一样，都是匹配不能跨过的地方。
 // 要覆盖 Markdown 和 renderHtml 能输出的所有块级元素（列表、定义列表、图文、表格的各层）。
@@ -62,11 +63,12 @@ function webUrl(text) {
   } catch { return null; }
 }
 
-// 相对路径：以 basePath 所在目录为基准，返回工作目录内的路径；不是本地目标返回 null（只留文字，不发请求）。
+// 相对路径：basePath 这个文件里写的相对目标指向哪里；不是本地目标返回 null（只留文字，不发请求）。
 // 顺序：1) 丢掉 ?、# 之后的部分，剩下为空就拒绝；2) 以 / 或 \ 开头（含 //host）或带协议头的拒绝；
 // 3) 按字面的 / 切段，字面的 . 和 .. 段原样留下，其余每段单独解码——解码失败、解码后含 / \ 或控制字符、解码后才变成 . 或 .. 的整条拒绝；
-// 4) 合并点段，越出工作目录就拒绝；5) 结果再过 splitRelative（长度、控制字符）。
-export function resolveRelativePath(basePath, rawTarget) {
+// 4) 交给来源的 resolve（缺省是页内的：合并点段，越出工作目录就拒绝）；5) 结果太长的拒绝。
+// link 为真（链接）时把 # 后面的部分一起交给 resolve。
+export function resolveRelativePath(basePath, rawTarget, resolve = joinBeside, link = false) {
   const url = cleanUrl(rawTarget);
   if (url === null) return null;
   const cut = url.search(/[?#]/);
@@ -80,16 +82,16 @@ export function resolveRelativePath(basePath, rawTarget) {
     if (decoded === '.' || decoded === '..' || /[/\\]/.test(decoded) || hasControl(decoded)) return null;
     segments.push(decoded);
   }
-  const base = String(basePath ?? '');
-  const joined = joinRelative(base.includes('/') ? base.slice(0, base.lastIndexOf('/')) : '', segments.join('/'));
-  return joined && !splitRelative(joined).problem ? joined : null;
+  const hash = url.indexOf('#');
+  const found = resolve(String(basePath ?? ''), segments.join('/'), link && hash >= 0 ? url.slice(hash + 1) : '');
+  return found && found.length <= MAX_PATH ? found : null;
 }
 
 // 链接目标分类（URL 表的「链接」一列）：
 //   { kind: 'external', href }  href 是解析后的 url.href；{ kind: 'mailto', email, href }；
 //   { kind: 'hash', href, fragment }  fragment 是 # 之后的原始片段，由调用方去查；{ kind: 'relative', path }。
 // 其余（javascript:、vbscript:、file:、data:、http:foo、路径校验不过的）返回 null：只留文字。
-export function safeLinkTarget(rawHref, basePath = '') {
+export function safeLinkTarget(rawHref, basePath = '', resolve) {
   const href = cleanUrl(rawHref);
   if (href === null) return null;
   if (href.startsWith('#')) return { kind: 'hash', href, fragment: href.slice(1) };
@@ -103,7 +105,7 @@ export function safeLinkTarget(rawHref, basePath = '') {
     const email = safeDecode((q >= 0 ? rest.slice(0, q) : rest).trim());
     return email && !hasControl(email) ? { kind: 'mailto', email, href } : null;
   }
-  const path = resolveRelativePath(basePath, href);
+  const path = resolveRelativePath(basePath, href, resolve, true);
   return path ? { kind: 'relative', path } : null;
 }
 
@@ -177,13 +179,13 @@ function classifyDataImage(rawSrc, budget) {
 //   { kind: 'remote', url } 外链图片，只出占位；其余 { kind: 'invalid' }。
 //   非图片的相对路径：不调 resolveImage，不发请求；其中基线里本来会显示成 <img> 的（路径合法、有流式地址），多带 skipped: true。
 // budget（createImageBudget）由调用方按页持有：本地图和 data: 图合计不超过 MAX_IMAGES，data: 图另受像素预算。不给 budget 时 data: 一律按 invalid。
-export function classifyImage(rawSrc, basePath, resolveImage, budget = null) {
+export function classifyImage(rawSrc, basePath, resolveImage, budget = null, resolve) {
   if (budget && typeof rawSrc === 'string' && /^\s*data:/i.test(rawSrc)) return classifyDataImage(rawSrc.trim(), budget);
   const src = cleanUrl(rawSrc);
   if (src === null) return { kind: 'invalid' };
   const url = webUrl(src);
   if (url) return { kind: 'remote', url: url.href };
-  const path = resolveRelativePath(basePath, src);
+  const path = resolveRelativePath(basePath, src, resolve);
   if (!path || typeof resolveImage !== 'function') return { kind: 'invalid' };
   if (mediaOf(path)?.kind !== 'image') return { kind: 'invalid', skipped: true };
   if (budget) {

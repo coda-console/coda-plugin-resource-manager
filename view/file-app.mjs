@@ -1,7 +1,7 @@
 // 文件视图的页面入口：读一个文件。会话和路径来自 coda.args（启动值），之后的变化走 context 事件；
 // 连接在 connection.mjs，预览在 preview.mjs，这里不创建目录树。设计见 docs/design/phase-2.md 第 7 节。
 // Mac 的独立窗口里选中文字右键可以添加到聊天（第 13.7 节）；iPhone 不接，用系统的选区菜单。
-// iPhone 点文件在资源页里预览（第 16 节），不再进这个视图；别的入口仍可能在 iPhone 上打开它：没有工具条，靠系统返回离开。
+// iPhone 点文件进标签或在资源页里预览（第 16 节），不进这个视图；别的入口仍可能在 iPhone 上打开它：没有工具条，靠系统返回离开。
 import { paintBar } from './bar.mjs';
 import { createChat } from './chat.mjs';
 import { connect } from './connection.mjs';
@@ -11,6 +11,7 @@ import { mountMenu } from './menu.mjs';
 import { noticeText } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
+import { pageSource } from './source.mjs';
 import { mountPress } from './press.mjs';
 import { RootState, Type, canOpenInCoda, fileUrl } from './protocol.mjs';
 
@@ -48,8 +49,7 @@ const external = createExternalOpener({
   fallback: (_, error) => hint.show(`Coda 打不开：${error?.message ?? '未知原因'}`),
 });
 const preview = mountPreview($('preview'), {
-  read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
-  media: path => conn.link.call('media', { path }),
+  source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   selectionMenu: isIOS ? null : (event, selection) => menu.open(event, { items: chat.selectionItems(selection) }),
   consumed: menu.consumed,
   openExternal: url => {

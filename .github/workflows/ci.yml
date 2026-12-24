@@ -20,5 +20,6 @@ jobs:
       - run: npm run test:webgl
       - run: npm run test:rich-find
       - run: npm run test:html-preview
+      - run: npm run test:tab
       - run: npm run check:coda
       - run: git diff --exit-code

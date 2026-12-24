@@ -9,7 +9,7 @@ import { createSearcher } from './lib/search.mjs';
 import { resolveFile } from './lib/paths.mjs';
 import { NO_ROOT, queryRoot, sameRoot } from './lib/root.mjs';
 import {
-  EntryKind, ErrorCode, MESSAGE_LIMIT, REQUEST_ID_MAX, ReplyOf, RootState, Type, fail, messageSize,
+  EntryKind, ErrorCode, MESSAGE_LIMIT, REQUEST_ID_MAX, ReplyOf, RootState, TAB_VIEWERS, Type, fail, messageSize,
 } from './view/protocol.mjs';
 
 const POLL_MS = 2000;
@@ -30,6 +30,8 @@ export function activate(coda, { makeListing = createListing, sizeLimits = {}, s
   const options = { makeListing, sizeLimits, searchLimits, media, service };
   coda.views.register('files', { open: view => serve(coda, view, sessionOfTree, options) });
   coda.views.register('file', { open: view => serve(coda, view, sessionOfFile, options) });
+  // 标签里的查看器页面只读 Coda 给的文件地址，用不到模块；但带模块的插件，没登记的视图打不开。
+  for (const id of Object.keys(TAB_VIEWERS)) coda.views.register(id, { open: () => {} });
 }
 
 const validRequestId = id => (typeof id === 'string' && id.length <= REQUEST_ID_MAX) || Number.isSafeInteger(id);

@@ -2,7 +2,8 @@
 // 1) 跨 strong、code、a 的匹配：Range 跨节点，Highlight 注册、有可见矩形；
 // 2) 宽表格和长代码行里的横向滚动：滚动后量匹配矩形，确认真的在可视范围里；
 // 3) 两层收起的 <details> 里的匹配：导航前量不到矩形，导航后展开两层、矩形可见；
-// 4) 初始定位：可视区顶落在某一段里，选中的就是 DOM 顺序上第一处底边在可视区顶以下的匹配，且在可视区内。
+// 4) 初始定位：可视区顶落在某一段里，选中的就是 DOM 顺序上第一处底边在可视区顶以下的匹配，且在可视区内；
+// 5) HTML（块之间带换行和缩进）的初始定位：停在顶部、滚到中间、可视区下面没有匹配，各停在第几处。
 // 页面直接 import 真实的 view/preview.mjs 和 style.css。不是产品代码；自己起静态服务、Chrome 和临时目录，用完全部清理。
 // 用法：node test/harness/rich-find.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
 import assert from 'node:assert/strict';
@@ -46,6 +47,15 @@ const MARKDOWN = [
   '```js', `const padding = '${'x'.repeat(300)}'; // FARCODE`, '```', '',
 ].join('\n');
 
+// HTML：块之间带换行和缩进（清洗后是只含空白的顶层文本节点）。前 HTML_HITS 段有匹配，后面是比一屏高得多的无匹配段落。
+const HTML_HITS = 60;
+const HTML = [
+  '<!doctype html>', '<html>', '  <body>', '    <h1>标题</h1>',
+  ...Array.from({ length: HTML_HITS }, (_, i) => `    <p>HTMLHIT ${i} 段：这一段的文字足够长，在窄屏里会折成两三行。</p>`),
+  ...Array.from({ length: 40 }, (_, i) => `    <p>没有匹配的第 ${i} 段：这一段的文字足够长，在窄屏里会折成两三行。</p>`),
+  '  </body>', '</html>', '',
+].join('\n');
+
 const pageHtml = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/view/style.css"></head>
 <body class="coda-ios" style="margin:0;width:360px;height:640px;display:flex;flex-direction:column">
 <div id="p" class="preview" style="flex:1;min-height:0"></div>
@@ -67,12 +77,14 @@ async function waitFor(check, what, ms = 15000) {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 }
-const source = ${JSON.stringify(MARKDOWN)};
-const bytes = new TextEncoder().encode(source);
-let binary = '';
-for (const byte of bytes) binary += String.fromCharCode(byte);
+const files = { 'README.md': ${JSON.stringify(MARKDOWN)}, 'page.html': ${JSON.stringify(HTML)} };
 const preview = mountPreview(document.getElementById('p'), {
-  read: async () => ({ kind: 'text', data: btoa(binary), offset: 0, size: bytes.length, mtimeMs: 1, eof: true }),
+  read: async path => {
+    const bytes = new TextEncoder().encode(files[path]);
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return { kind: 'text', data: btoa(binary), offset: 0, size: bytes.length, mtimeMs: 1, eof: true };
+  },
   copy: () => {},
 });
 await preview.open('README.md');
@@ -151,6 +163,30 @@ window.rich = {
     const range = currentRange(), rect = range && rectOf(range);
     const chosen = range ? paragraphs.findIndex(p => p.contains(range.startContainer)) : -1;
     return { ...report(), chosen, expected, k, top, targetTop: target.getBoundingClientRect().top, scrolled, scrolledAfter: body.scrollTop, visible: inside(rect, boxOf(body)) };
+  },
+  async openHtml() {
+    preview.find.close();
+    await preview.open('page.html');
+    await frames();
+    return { blanks: [...document.querySelector('.md').childNodes].filter(node => node.nodeType === 3 && node.data.trim() === '').length };
+  },
+  // 停在顶部（k 为 null），或让可视区顶落在第 k 个段落里，再搜 HTMLHIT。
+  async html(k) {
+    preview.find.close();
+    preview.openFind();
+    await frames();
+    const paragraphs = [...document.querySelectorAll('.md p')];
+    body.scrollTop = 0;
+    if (k !== null) body.scrollTop += paragraphs[k].getBoundingClientRect().top - boxOf(body).top + 6;
+    await frames();
+    const viewTop = boxOf(body).top, scrolled = body.scrollTop;
+    const lastHitBottom = paragraphs.findLast(p => p.textContent.startsWith('HTMLHIT')).getBoundingClientRect().bottom;
+    preview.find.input.value = 'HTMLHIT';
+    preview.find.input.dispatchEvent(new Event('input'));
+    await waitFor(() => preview.find.count !== '', '查找计数出现（防抖之后）');
+    await frames();
+    const range = currentRange();
+    return { ...report(), scrolled, viewTop, lastHitBottom, visible: inside(range && rectOf(range), boxOf(body)) };
   },
 };
 window.__READY__ = true;
@@ -272,6 +308,19 @@ try {
     assert.equal(pos.chosen, k, `第 ${k} 段：可视区顶落在它里面，选中的就是它`);
     assert.ok(pos.visible, `第 ${k} 段：在可视区内`);
     check(`初始定位：可视区顶落在第 ${k} 段里，选中第 ${k + 1} 处且在可视区内`, { count: pos.count });
+  }
+
+  // 5) HTML：块之间的空白文本节点不影响初始定位
+  const { blanks } = await call('openHtml()');
+  assert.ok(blanks > HTML_HITS, `块之间有只含空白的顶层文本节点（前提）：${blanks}`);
+  // 段落 0 是标题后的第一段；段落 i（i < HTML_HITS）里是第 i + 1 处匹配。
+  for (const [k, nth, what] of [[null, 1, '停在顶部'], [30, 31, '滚到中间'], [HTML_HITS + 20, 1, '可视区下面没有匹配']]) {
+    const found = await call(`html(${k})`);
+    if (k !== null) assert.ok(found.scrolled > 0, `${what}：确实滚动了（前提）`);
+    if (k > HTML_HITS) assert.ok(found.lastHitBottom < found.viewTop, `${what}：匹配都在可视区上方（前提）${JSON.stringify(found)}`);
+    assert.equal(found.count, `${nth}/${HTML_HITS}`, `HTML ${what}：停在第几处`);
+    assert.ok(found.visible, `HTML ${what}：在可视区内`);
+    check(`HTML ${what}：停在第 ${nth} 处且在可视区内`, { count: found.count });
   }
 
   assert.deepEqual(await call('errors()'), [], '页面没有报错');

@@ -221,9 +221,10 @@ test('打开偏好类别归类：SVG 单独一类，别的图片归图片', () =
   }
 });
 
-test('canOpenInCoda：.ts、.mts、.plist、.bin、.3mf 故意排除；别的能放的媒体、文档和按名字认得的文本照旧', () => {
-  for (const ext of ['ts', 'mts', 'plist', 'bin', '3mf']) {
-    for (const name of [`a.${ext}`, `dir/A.${ext.toUpperCase()}`, `.env.${ext}`]) assert.equal(canOpenInCoda(name), false, name);
+test('canOpenInCoda：只排除 .bin；.ts、.mts、.plist、.3mf 和别的能放的媒体、文档、按名字认得的文本都行', () => {
+  for (const name of ['a.bin', 'dir/A.BIN', '.env.bin']) assert.equal(canOpenInCoda(name), false, name);
+  for (const ext of ['ts', 'mts', 'plist', '3mf']) {
+    for (const name of [`a.${ext}`, `dir/A.${ext.toUpperCase()}`, `.env.${ext}`]) assert.equal(canOpenInCoda(name), true, name);
   }
   for (const name of ['a.tsx', 'a.cts', 'a.js', 'a.json', 'a.mtl', 'a.xml', 'a.rtf', 'a.html', 'a.xhtml', 'a.md', 'a.pdf', 'a.docx', 'a.svg', 'a.mp3', 'a.mov', 'a.glb',
     '.env', '.env.local', '.env.json', 'Makefile', 'Dockerfile', 'README', 'LICENSE', '.gitignore']) assert.equal(canOpenInCoda(name), true, name);

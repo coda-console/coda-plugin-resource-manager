@@ -41,6 +41,10 @@ export const workspaceOf = (path, state = 'ready', project = null) => ({
 export const checkoutOf = workspaceOf;
 
 // 模拟真实 Coda 宿主 append-draft 的拼接规则：原草稿非空时无条件插入分隔符（line 为真插换行，否则插空格），不检查已有空白、不加末尾分隔符。
+// 0.12.0 起这几类没选过时进标签：要在页内看的测试先替它们存一个「资源管理器」的选择，测试自己给的选择优先。
+const IN_PAGE = { markdown: 'inline', html: 'inline', svg: 'inline', audio: 'inline', video: 'inline', model: 'inline', text: 'inline' };
+export const inPage = state => (state === undefined || state.v === 1 ? { v: 1, ...state, openWith: { ...IN_PAGE, ...state?.openWith } } : state);
+
 export function appendDraftText(current, text, line) {
   if (current === '') return text;
   return `${current}${line ? '\n' : ' '}${text}`;

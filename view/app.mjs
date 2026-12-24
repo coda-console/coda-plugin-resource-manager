@@ -14,8 +14,9 @@ import { mountMenu } from './menu.mjs';
 import { Model, STATE_LIMIT, View, noticeText, parseState, putSession, trimState } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
+import { pageSource } from './source.mjs';
 import { mountPress, onMotionChange, reducedMotion } from './press.mjs';
-import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
+import { EntryKind, OpenCategory, OpenWith, RootState, SortKey, Type, canOpenInCoda, defaultOpenWith, fileUrl, isBoard, openCategoryOf } from './protocol.mjs';
 import { createRestore, createTrail } from './restore.mjs';
 import { createSearch } from './search.mjs';
 import { mountSearchbar } from './searchbar.mjs';
@@ -27,7 +28,7 @@ const coda = window.coda;
 const $ = id => document.getElementById(id);
 const quiet = fn => { try { return fn(); } catch { return undefined; } };
 const hasToolbar = typeof coda.toolbar === 'function' && coda.platform === 'mac';
-// 两端都在资源页里打开文件、切到预览（第 16 节）：iPhone 轻点打开、系统返回关掉，Mac 照 Finder 单击选中、双击打开，键盘接在目录树和图标视图的滚动容器上。
+// 两端点文件走同一套（第 16 节）：在页内看时资源页切到预览。iPhone 轻点打开、系统返回关掉，Mac 照 Finder 单击选中、双击打开，键盘接在目录树和图标视图的滚动容器上。
 const isIOS = coda.platform === 'ios';
 
 let persisted = parseState(quiet(() => coda.getState()));
@@ -137,8 +138,7 @@ function clearSearch() {
   searchbar.set('');
 }
 const preview = mountPreview($('preview'), {
-  read: (path, offset) => conn.link.call('read', { path, offset }), copy: text => coda.copy(text),
-  media: path => conn.link.call('media', { path }),
+  source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单「预览方式」里选 Coda
   // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
@@ -160,7 +160,7 @@ const preview = mountPreview($('preview'), {
       () => { if (mine === epoch) hint.show('没能复制邮箱'); },
     );
   },
-  openRelative: relPath => openFile(relPath),
+  openRelative: relPath => openFile(relPath, { via: linkWayOf(relPath) }),
 });
 // 属性页：页内一层。
 let infoOpen = false;
@@ -184,7 +184,7 @@ function openInView(path) {
       if (mine === epoch) hint.show(`打不开文件：${error?.message ?? '未知原因'}`);
     });
 }
-// 两端都在页内打开：model.openFile 设 selected 和 opened，经 onChange 切到预览。iPhone 触屏没有键盘焦点，不交焦点；
+// 页内打开两端一样：model.openFile 设 selected 和 opened，经 onChange 切到预览。iPhone 触屏没有键盘焦点，不交焦点；
 // 快速两次轻点：第一次已切到预览，目录树 .off 不接指针事件，第二次落不到条目上。
 // 交给 Coda 或 Artifacts 打开走 external.mjs 的单在途串行队列（和独立窗口共用）：
 // 换会话、根目录变化、切目录、打开属性页、改开页内文件、关预览时作废，防止旧操作晚完成或晚失败覆盖新状态。
@@ -207,17 +207,18 @@ function openInline(path, { select = true } = {}) {
   note({ kind: 'push', from: mode(), to: 'preview' });
   model.openFile(path, { select });
 }
-// 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的，图片（SVG 除外）和 PDF、Office、iWork 交给 Coda，其余走资源管理器页内预览。
-const CODA_BY_DEFAULT = new Set([OpenCategory.IMAGE, OpenCategory.DOCUMENT]);
-const defaultOpenWith = path => (CODA_BY_DEFAULT.has(openCategoryOf(path)) ? OpenWith.CODA : OpenWith.INLINE);
-const openModeOf = path => {
-  const category = openCategoryOf(path);
-  const saved = persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);
-  return saved ?? defaultOpenWith(path);
-};
+// 按类别读取当前默认打开方式：用户切过的按记下的，SVG 没单独切过的跟着图片记下的走；都没切过的见 protocol.mjs 的 defaultOpenWith。
+const savedModeOf = category => persisted.openWith[category] ?? (category === OpenCategory.SVG ? persisted.openWith[OpenCategory.IMAGE] : undefined);
+const openModeOf = path => savedModeOf(openCategoryOf(path)) ?? defaultOpenWith(path);
 const canOpenExternal = path => typeof coda.open === 'function' && model.ready && Boolean(model.root?.path) && canOpenInCoda(path);
 // 点一下会用的方式：白板永远进 Artifacts，别的按类别。
 const wayOf = path => (isBoard(path) ? ARTIFACTS : openModeOf(path));
+// 页内文档（Markdown、HTML）里的链接：没选过的只有图片（不含 SVG）、PDF、Office、iWork 交给 Coda，其余留在页内。
+const linkWayOf = path => {
+  if (isBoard(path)) return ARTIFACTS;
+  const category = openCategoryOf(path);
+  return savedModeOf(category) ?? (category === OpenCategory.IMAGE || category === OpenCategory.DOCUMENT ? OpenWith.CODA : OpenWith.INLINE);
+};
 // 打开文件的统一入口（目录树、图标视图和搜索结果）。
 // 走 coda.open 时复用单在途串行队列，失败退回页内预览，成功时不设 model.opened（不记入 setState.opened）。
 // select 为假（搜索结果）时走页内预览只设预览，不改 model.selected。chosen：这次的方式是用户刚选的。

@@ -158,6 +158,9 @@ button.icon svg { display: block; }
 .pbody { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .code { display: flex; width: max-content; min-width: 100%; font: .9em/1.55 var(--coda-mono, ui-monospace, Menlo, monospace); }
 .code pre { margin: 0; font: inherit; }
+.code.marked { position: relative; }
+.lmarks { position: absolute; inset: 0; padding: 6px 0; pointer-events: none; } /* 链接带来的行号：铺在代码上面的一层 */
+.lmark { display: inline-block; width: 100%; height: 1.55em; vertical-align: top; background: color-mix(in srgb, var(--coda-accent, #0a84ff) 18%, transparent); }
 .gutter { position: sticky; left: 0; flex: none; padding: 6px 8px 6px 12px; text-align: right; background: var(--coda-background, #fff);
   color: var(--coda-tertiary, #a1a1a6); -webkit-user-select: none; user-select: none; }
 .text { flex: 1 0 auto; padding: 6px 12px 6px 4px; tab-size: 4; }

@@ -116,36 +116,47 @@ const inA = (...names) => names.map(name => `file:///A/${name}`);
 const back = async page => { page.preview.find(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '返回')[0].dispatch('click'); await flush(); };
 const BY_CODA = ['Coda*', '资源管理器'], BY_INLINE = ['Coda', '资源管理器*'];
 
-test('初始默认逐类：图片（SVG 除外）和 PDF、Office、iWork 交给 Coda，SVG、HTML、Markdown、代码、音视频、3D 在页内', async t => {
+test('初始默认逐类：登记表里的后缀、图片（SVG 也算）、PDF、Office、iWork、按文件名认得的文本进标签；rtf、二进制、认不出的在页内；白板进 Artifacts', async t => {
   installParser(t);
-  // 分几个目录是因为目录树只画得下几行。名字 → 没选过时是否交给 Coda
+  // 分几个目录是因为目录树只画得下几行。名字 → 没选过时是否进标签
   for (const cases of [
-    { 'a.png': true, 'b.JPG': true, 'c.heic': true, 'r.pdf': true, 'w.docx': true, 'k.key': true },
-    { 'v.svg': false, 'U.SVG': false, 'h.html': false, 'i.htm': false, 'x.xhtml': false },
-    { 'm.md': false, 'app.js': false, 'note.txt': false, 's.mp3': false, 'f.mp4': false, 'g.glb': false },
+    { 'm.md': true, 'app.js': true, 'note.txt': true, 'm.ts': true, 'p.plist': true },
+    { 'h.html': true, 'x.xhtml': true, 's.mp3': true, 'f.mp4': true, 'g.glb': true, 't.3mf': true },
+    { 'a.png': true, 'b.JPG': true, 'c.heic': true, 'v.svg': true, 'U.SVG': true, 'r.pdf': true },
+    { 'w.docx': true, 'k.key': true, 'LICENSE': true, 'Makefile': true, '.env': true, '.env.local': true },
+    { 'n.rtf': false, 'x.bin': false, 'z.zip': false, 'q.xyz': false, 'noext': false, 'v.mkv': false },
   ]) {
     const roots = { '/A': Object.fromEntries(Object.keys(cases).map(name => [name, { text: 'x' }])) };
-    const { page, host } = await open(t, { roots });
+    const { page, host, tick } = await open(t, { roots });
     host.session('s1');
     await flush();
-    for (const [name, coda] of Object.entries(cases)) assert.deepEqual(ways(page, name), coda ? BY_CODA : BY_INLINE, name);
+    for (const [name, tab] of Object.entries(cases)) {
+      await dbl(page, name);
+      assert.equal(visible(page.preview), !tab, name);
+      if (!tab) await back(page);
+    }
+    assert.deepEqual(host.opened, inA(...Object.keys(cases).filter(name => cases[name])));
+    tick(300);
+    assert.deepEqual(host.state.at(-1)?.openWith, {}, '默认值不写进保存状态，只有用户切过才记');
   }
 
-  const roots = { '/A': { 'a.png': { text: 'png' }, 'r.pdf': { text: '%PDF' }, 'v.svg': { text: '<svg/>' }, 'h.html': { text: '<p>x</p>' }, 'm.md': { text: '# m' }, 'app.js': { text: 'x' } } };
-  const { page, host, tick } = await open(t, { roots });
+  const { page, host } = await open(t, { roots: { '/A': { 'a.board.json': { text: '{}' } } } });
   host.session('s1');
   await flush();
-  for (const name of ['a.png', 'r.pdf']) await dbl(page, name);
-  assert.deepEqual(host.opened, inA('a.png', 'r.pdf'));
-  assert.equal(visible(page.preview), false);
-  for (const name of ['v.svg', 'h.html', 'm.md', 'app.js']) {
-    await dbl(page, name);
-    assert.equal(visible(page.preview), true, name);
-    await back(page);
-  }
-  assert.equal(host.opened.length, 2, '页内的类别不发 coda.open');
+  await dbl(page, 'a.board.json');
+  assert.deepEqual(host.opened, [{ plugin: 'coda-artifacts', view: 'board', args: { path: '/A/a.board.json' } }]);
+});
+
+test('没选过、默认进标签的打不开：静默退回页内', async t => {
+  const { page, host, tick } = await open(t, { roots: { '/A': { 'm.md': { text: '# 退路' } } }, coda: { open: () => Promise.reject(new Error('旧版')) } });
+  host.session('s1');
+  await flush();
+  await dbl(page, 'm.md');
   tick(300);
-  assert.deepEqual(host.state.at(-1)?.openWith, {}, '默认值不写进保存状态，只有用户切过才记');
+  await flush();
+  assert.equal(visible(page.preview), true);
+  assert.equal(text(page), '退路');
+  assert.equal(page.hint.textContent, '');
 });
 
 test('SVG 单独记：给 SVG 换方式不影响别的图片，单独选过的 SVG 也不随图片变', async t => {
@@ -202,6 +213,43 @@ test('记过的照用：记了页内的图片在页内，记了 Coda 的 SVG、�
   assert.deepEqual(host.opened, inA('v.svg', 's.mp3', 'app.js'));
 });
 
+// 页内打开 m.md（Markdown 选的是「资源管理器」），依次点里面的链接，返回每个链接交给 coda.open 的东西和留在页内时预览的文件名。
+async function followLinks(t, names, state) {
+  const files = Object.fromEntries(names.map(name => [name, { text: 'x' }]));
+  const links = names.map(name => `[${name}](${name})`).join('\n\n');
+  const { page, host } = await open(t, { roots: { '/A': { ...files, 'm.md': { text: links } } }, state });
+  host.session('s1');
+  await flush();
+  const followed = {};
+  for (const [at, name] of names.entries()) {
+    await dbl(page, 'm.md');
+    const before = host.opened.length;
+    page.preview.find(node => node.tagName === 'A')[at].dispatch('click');
+    await flush();
+    followed[name] = host.opened[before] ?? page.preview.find(node => node.classList.contains('pname'))[0].textContent;
+    if (visible(page.preview)) await back(page);
+  }
+  return followed;
+}
+
+test('页内文档里的链接：没选过方式的代码、SVG、按文件名认得的文本留在页内', async t => {
+  const names = ['example.js', 'v.svg', 'LICENSE'];
+  assert.deepEqual(await followLinks(t, names, savedInline('markdown')), { 'example.js': 'example.js', 'v.svg': 'v.svg', LICENSE: 'LICENSE' });
+});
+
+test('页内文档里的链接：图片、PDF、Office、iWork 交给 Coda，白板进 Artifacts', async t => {
+  const names = ['a.png', 'r.pdf', 'w.docx', 'k.key', 'a.board.json'];
+  assert.deepEqual(await followLinks(t, names, savedInline('markdown')), {
+    ...Object.fromEntries(names.slice(0, -1).map(name => [name, `file:///A/${name}`])),
+    'a.board.json': { plugin: 'coda-artifacts', view: 'board', args: { path: '/A/a.board.json' } },
+  });
+});
+
+test('页内文档里的链接：选过方式的照选过的，SVG 没单独选过跟着图片走', async t => {
+  const state = { ...savedCoda(), openWith: { markdown: 'inline', text: 'coda', image: 'coda' } };
+  assert.deepEqual(await followLinks(t, ['example.js', 'v.svg'], state), { 'example.js': 'file:///A/example.js', 'v.svg': 'file:///A/v.svg' });
+});
+
 test('文件地址逐段编码：空格、中文、#、?、%', () => {
   assert.equal(fileUrl('/Users/a b/中文 #1?100%.txt'), 'file:///Users/a%20b/%E4%B8%AD%E6%96%87%20%231%3F100%25.txt');
 });
@@ -233,14 +281,14 @@ test('rtf 跟 text 类的记忆走：document 类记了 Coda 不影响 rtf，tex
   assert.equal(visible(viaText.page.preview), false);
 });
 
-test('text 类记了 Coda：未知扩展名、mkv 和故意排除的 .ts 不能交给 Coda，仍在页内打开、不发 coda.open；html 是自己的类别，不受 text 的记忆影响，右键切换后才走 Coda', async t => {
+test('text 类记了 Coda：未知扩展名、mkv 不能交给 Coda，仍在页内打开、不发 coda.open；.ts 能交了；html 是自己的类别，换它不动 text 的记忆', async t => {
   installParser(t);
   const roots = { '/A': { 'a.xyz': { text: 'abc' }, 'v.mkv': { text: 'x', kind: 'binary' }, 'm.ts': { text: 'let a;' }, 'page.html': { text: '<p>网页</p>' } } };
   const { page, host, tick } = await open(t, { roots, state: savedCoda('text') });
   host.session('s1');
   await flush();
 
-  for (const name of ['a.xyz', 'v.mkv', 'm.ts']) {
+  for (const name of ['a.xyz', 'v.mkv']) {
     await dbl(page, name);
     assert.deepEqual(host.opened, [], name);
     assert.equal(visible(page.preview), true, name);
@@ -248,14 +296,13 @@ test('text 类记了 Coda：未知扩展名、mkv 和故意排除的 .ts 不能�
     assert.equal(ways(page, name), null, `${name} 行菜单没有「预览方式」`);
   }
 
-  await dbl(page, 'page.html');
-  assert.deepEqual(host.opened, [], 'html 默认页内，和 text 类的记忆无关');
-  assert.equal(text(page), '网页');
-  await back(page);
-  await pickWay(page, 'page.html', 'Coda');
+  await dbl(page, 'm.ts');
+  assert.deepEqual(host.opened, inA('m.ts'));
+  await pickWay(page, 'page.html', '资源管理器');
   tick(300);
-  assert.deepEqual(host.opened, inA('page.html'));
-  assert.equal(host.state.at(-1)?.openWith?.html, 'coda', '按 html 类别记住');
+  assert.deepEqual(host.opened, inA('m.ts'));
+  assert.equal(text(page), '网页');
+  assert.equal(host.state.at(-1)?.openWith?.html, 'inline', '按 html 类别记住');
   assert.equal(host.state.at(-1)?.openWith?.text, 'coda', 'text 类的记忆没动');
 });
 
@@ -268,7 +315,7 @@ test('「预览方式」选 Coda 立即用 Coda 打开并按类别记住，反�
       'README.md': { text: '# hi\n' },
     },
   };
-  const { page, host, tick } = await open(t, { roots, state: savedInline('document') });
+  const { page, host, tick } = await open(t, { roots, state: savedInline('document', 'markdown') });
   host.session('s1', { state: 'ready', path: '/work/my repo' });
   await flush();
 
@@ -343,7 +390,7 @@ test('跨会话与重建页面连贯回归：会话 A 经菜单设定偏好后�
     '/A': { 'report.pdf': { text: '%PDF', kind: 'binary' } },
     '/B': { 'slides.pptx': { text: 'PK', kind: 'binary' }, 'notes.md': { text: '# b' } },
   };
-  const first = await open(t, { roots, state: savedInline('document') });
+  const first = await open(t, { roots, state: savedInline('document', 'markdown') });
   first.host.session('sA', { state: 'ready', path: '/A' });
   await flush();
   await pickWay(first.page, 'report.pdf', 'Coda');
@@ -359,7 +406,7 @@ test('跨会话与重建页面连贯回归：会话 A 经菜单设定偏好后�
   assert.deepEqual(second.host.opened, ['file:///B/slides.pptx'], '会话 B 应沿用会话 A 存下的 document=coda 偏好');
   assert.equal(visible(second.page.preview), false);
 
-  // 未设定偏好的 markdown 在会话 B 仍默认走资源管理器页内预览
+  // markdown 记的是页内预览，没被 document 的选择带着变
   await dbl(second.page, 'notes.md');
   assert.equal(visible(second.page.preview), true);
   assert.equal(text(second.page), 'b');
@@ -441,7 +488,7 @@ test('防竞态：连续点两个文件时，前一个 coda.open 晚到失败不
   };
   const { page, host } = await open(t, {
     roots,
-    state: savedCoda('document'),
+    state: { ...savedCoda(), openWith: { document: 'coda', text: 'inline' } },
     coda: {
       open: target => {
         calls.push(target);
@@ -595,7 +642,7 @@ test('防竞态：coda.open 期间根目录变更，晚到失败不回退到页�
 
 test('iPhone 长按「预览方式」选 Coda 立即打开并记住偏好，后续轻点同类别文件自动跟随', async t => {
   const roots = { '/A': { 'a.pdf': { text: '%PDF' }, 'b.docx': { text: 'PK' }, 'c.md': { text: '# md' } } };
-  const { page, host, tick } = await open(t, { roots, platform: 'ios', state: savedInline('document') });
+  const { page, host, tick } = await open(t, { roots, platform: 'ios', state: savedInline('document', 'markdown') });
   host.session('s1');
   await flush();
 
@@ -732,19 +779,17 @@ test('独立 file 视图不调 coda.open，打开 Markdown/PDF 仍走页内预�
 
 // ---- HTML ----
 
-test('HTML 默认在页内（.html、.htm、.xhtml），「预览方式」勾着资源管理器', async t => {
-  installParser(t);
-  const roots = { '/A': { 'a.html': { text: '<p>甲</p>' }, 'b.htm': { text: '<p>乙</p>' }, 'c.xhtml': { text: '<p>丙</p>' }, 'D.HTML': { text: '<p>丁</p>' } } };
-  const { page, host } = await open(t, { roots });
+test('HTML 默认进标签（.html、.htm、.xhtml），「预览方式」勾着 Coda', async t => {
+  const names = ['a.html', 'b.htm', 'c.xhtml', 'D.HTML'];
+  const { page, host } = await open(t, { roots: { '/A': Object.fromEntries(names.map(name => [name, { text: '<p>x</p>' }])) } });
   host.session('s1');
   await flush();
-  for (const [name, body] of [['a.html', '甲'], ['b.htm', '乙'], ['c.xhtml', '丙'], ['D.HTML', '丁']]) {
-    assert.deepEqual(ways(page, name), BY_INLINE, name);
+  for (const name of names) {
+    assert.deepEqual(ways(page, name), BY_CODA, name);
     await dbl(page, name);
-    assert.equal(text(page), body, name);
-    await back(page);
+    assert.equal(visible(page.preview), false, name);
   }
-  assert.deepEqual(host.opened, []);
+  assert.deepEqual(host.opened, inA(...names));
 });
 
 test('已存的 html 偏好照旧：inline 仍页内，coda 连 .xhtml 一起走 Coda（偏好按类别）', async t => {
@@ -780,10 +825,10 @@ const cellNamed = (page, name) => page.grid.find(node => node.classList.contains
 const BOARD_WAYS = ['Artifacts*', 'Coda', '资源管理器'];
 const labels = page => menuButtons(page).map(node => node.textContent);
 
-test('「预览方式」：PNG、PDF、SVG、HTML、Markdown、代码、白板各有哪几项、勾哪项；.ts、.zip、.mkv、文件夹没有', async t => {
+test('「预览方式」：PNG、PDF、SVG、HTML、Markdown、代码、.ts、白板各有哪几项、勾哪项；.zip、.mkv、文件夹没有', async t => {
   for (const cases of [
-    { 'a.png': BY_CODA, 'r.pdf': BY_CODA, 'v.svg': BY_INLINE, 'h.html': BY_INLINE, 'm.md': BY_INLINE, 'app.js': BY_INLINE },
-    { '草图.board.json': BOARD_WAYS, 'm.ts': null, 'z.zip': null, 'v.mkv': null, 'dir/x.txt': null },
+    { 'a.png': BY_CODA, 'r.pdf': BY_CODA, 'v.svg': BY_CODA, 'h.html': BY_CODA, 'm.md': BY_CODA, 'app.js': BY_CODA },
+    { '草图.board.json': BOARD_WAYS, 'm.ts': BY_CODA, 'z.zip': null, 'v.mkv': null, 'dir/x.txt': null },
   ]) {
     const roots = { '/A': Object.fromEntries(Object.keys(cases).map(name => [name, { text: 'x' }])) };
     const { page, host } = await open(t, { roots });
@@ -850,7 +895,7 @@ test('白板认法：名字以 .board.json 结尾且前面有字，区分大小�
     assert.equal(isBoard(path), board, path);
   }
   const names = ['.board.json', 'board.json', 'x.BOARD.json'];
-  const { page, host } = await open(t, { roots: { '/A': Object.fromEntries(names.map(name => [name, { text: '{}' }])) } });
+  const { page, host } = await open(t, { roots: { '/A': Object.fromEntries(names.map(name => [name, { text: '{}' }])) }, state: savedInline('text') });
   host.session('s1');
   await flush();
   for (const name of names) {
@@ -901,7 +946,7 @@ test('白板在菜单里选了别的只管这一次：保存的方式不变，�
   assert.equal(text(page), '{}');
   tick(300);
   assert.deepEqual(host.state.at(-1).openWith, { image: 'inline' });
-  assert.deepEqual(ways(page, 'b.txt'), BY_INLINE, '没有写进「文本」那一类');
+  assert.deepEqual(ways(page, 'b.txt'), BY_CODA, '没有写进「文本」那一类');
   await back(page);
   await dbl(page, 'a.board.json');
   assert.deepEqual(host.opened.at(-1), board);

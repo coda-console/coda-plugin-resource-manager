@@ -5,7 +5,7 @@
 // host.requests(type) 等微任务把消息投出去，再取发出的这种请求；host.answer(请求, 回答内容) 按请求的类型回答，回答内容可以是 { error }。
 import { ReplyOf } from '../../view/protocol.mjs';
 import { loadApp } from './dom.mjs';
-import { flush } from './fake.mjs';
+import { flush, inPage } from './fake.mjs';
 
 export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 'b.txt'] }, state, coda = {}, back = false, motion = null } = {}) {
   try { t.mock.timers.enable({ apis: ['setTimeout'] }); } catch { /* 同一个用例里的第二个页面（重建）：已经启用了 */ }
@@ -50,7 +50,7 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
     on: (name, fn) => { events[name] = fn; },
     ...(back ? { back: titles => calls.back.push(titles) } : {}),
     copy: text => calls.copy.push(text),
-    getState: () => state,
+    getState: () => inPage(state),
     setState: () => {},
     open: args => { calls.open.push(args); return host.openResult?.(); },
     close: () => { calls.close = (calls.close ?? 0) + 1; },
