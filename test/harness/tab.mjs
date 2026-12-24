@@ -321,7 +321,9 @@ try {
   await open('docs/readme.md', imageLoaded);
   const click = async (index, fails) => {
     await evaluate(`window.__opens.length = 0; window.__openFails = ${JSON.stringify(fails)}; document.querySelector('.hint').hidden = true; document.querySelectorAll('.md a')[${index}].click()`);
-    await wait(100);
+    await until(`window.__opens.length === 1`, '链接没有打开');
+    if (fails) await until(`!document.querySelector('.hint').hidden`, '提示没有出现');
+    else await wait(100); // 没有提示可等：多等一会儿，确认没有冒出来。
     return evaluate(`({ opened: window.__opens, hint: document.querySelector('.hint').hidden ? null : document.querySelector('.hint').textContent })`);
   };
   const base = (await evaluate('window.coda.args.file.url')).replace(/[^/]+$/, '');
@@ -334,7 +336,7 @@ try {
   const paragraph = `[...document.querySelectorAll('.md p')].find(p => p.getBoundingClientRect().bottom > document.querySelector('.pbody').getBoundingClientRect().top)?.textContent`;
   const reading = await evaluate(paragraph);
   await reload(imageLoaded);
-  await wait(300);
+  await until(`(${paragraph}) === ${JSON.stringify(reading)}`, '回到原来那一段');
   assert.equal(await evaluate(paragraph), reading, `回到原来那一段（位置 ${await evaluate(scrollTop)}）`);
   check('Markdown 切走再回来：还在原来那一段', { top: await evaluate(scrollTop) });
   await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '源码').click()`);
