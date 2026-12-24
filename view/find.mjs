@@ -158,7 +158,8 @@ const nodeAt = (index, offset) => index.nodes[bisect(index.nodes, offset)].node;
 // 一处匹配的第一个矩形：跨多行时 getBoundingClientRect 是整块，用第一行定位。
 const firstRect = range => (range.getClientRects?.() ?? [])[0] ?? range.getBoundingClientRect();
 
-// 初始定位的分组（第 26.2 节）：根的每个顶层子元素一组；相邻的顶层文本和行内元素合成一个匿名组。分组覆盖所有文本，顶层块上下堆叠，组的 bottom 单调。
+// 初始定位的分组（第 26.2 节）：根的每个顶层子元素一组；相邻的顶层文本和行内元素合成一个匿名组。顶层块上下堆叠，组的 bottom 单调。
+// 块之间没有可见文字的文本和行内元素（HTML 源码的换行缩进、锚点清洗出的空 span）排不出东西，量出来的底边可能是 0（会破坏单调）：不由它们开组，记在前一组上。
 // of[i]：根的第 i 个子节点属于第几组。分组只看结构，每个正文版本建一次；矩形每次现量。
 function richGroups(index) {
   if (index.groups) return index.groups;
@@ -168,6 +169,7 @@ function richGroups(index) {
     const node = kids[i], text = isText(node);
     if (!text && !isElement(node)) continue;
     if (text || globalThis.getComputedStyle?.(node)?.display?.startsWith('inline')) {
+      if (!anon && !/[^ \t\r\n]/.test(node.textContent)) { of[i] = Math.max(0, list.length - 1); continue; }
       if (anon) anon.to = i + 1; else list.push(anon = { from: i, to: i + 1 });
     } else { anon = null; list.push({ el: node }); }
     of[i] = list.length - 1;

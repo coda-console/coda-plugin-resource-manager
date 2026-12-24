@@ -153,6 +153,37 @@ test('初始定位：可视区顶落在一个没有命中的段落里，选中�
   assert.equal(pick(root, 'hit', 50, env).at, 0, '可视区顶在第一段里：第一段的命中');
 });
 
+test('初始定位：块之间只含空白的文本节点（HTML 源码的换行缩进）排不出东西，量出来是 0，不影响选中哪一处', t => {
+  const paragraphs = rows(40, i => el('p', null, i < 30 ? 'a hit' : '无'));
+  const gaps = rows(41, () => ' ');
+  const root = el('div', null, ...paragraphs.flatMap((p, i) => [gaps[i], p]), gaps[40]);
+  const spec = new Map(root.children.filter(node => !node.tagName).map(node => [node, [0, 0]]));
+  paragraphs.forEach((p, i) => { spec.set(p, [100 + i * 100, 200 + i * 100]); spec.set(textOf(p), [100 + i * 100, 200 + i * 100]); });
+  const { env, calls } = layout(t, root, spec);
+  assert.equal(pick(root, 'hit', 50, env).at, 0, '停在顶部：第 1 处');
+  assert.equal(pick(root, 'hit', 1550, env).at, 14, '滚到中间：眼前那一段');
+  assert.equal(pick(root, 'hit', 3550, env).at, 0, '可视区下面没有匹配：回到第 1 处');
+  // 搜空格会命中这些空白节点本身：它们仍有所属的组，不会从头逐个量起。
+  calls.match = 0;
+  const { list, at, index } = pick(root, ' ', 1550, env);
+  assert.equal(index.nodes[0].node.data, ' ');
+  assert.equal(list[at][0], findRich(index, 'a hit').list[14][0] + 1, '眼前那一段里的空格');
+  assert.ok(calls.match <= 2, `量了 ${calls.match} 次`);
+});
+
+test('初始定位：块之间没有文字的行内元素（锚点清洗出的空 span）在 WebKit 里也量出 0，不影响选中哪一处', t => {
+  inlineStyles(t);
+  const paragraphs = rows(40, i => el('p', null, i < 30 ? 'hit' : '无'));
+  const anchors = rows(40, () => el('span'));
+  const root = el('div', null, ...paragraphs.flatMap((p, i) => [' ', anchors[i], ' ', p]));
+  const spec = new Map(root.children.filter(node => node.tagName !== 'P').map(node => [node, [0, 0]]));
+  paragraphs.forEach((p, i) => { spec.set(p, [100 + i * 100, 200 + i * 100]); spec.set(textOf(p), [100 + i * 100, 200 + i * 100]); });
+  const { env } = layout(t, root, spec);
+  assert.equal(pick(root, 'hit', 50, env).at, 0, '停在顶部：第 1 处');
+  assert.equal(pick(root, 'hit', 1550, env).at, 14, '滚到中间：眼前那一段');
+  assert.equal(pick(root, 'hit', 3550, env).at, 0, '可视区下面没有匹配：回到第 1 处');
+});
+
 test('初始定位：长表格里前 200 处都已滚出可视区，第 201 处正好可见', t => {
   const cells = rows(300, () => el('td', null, 'x'));
   const trs = cells.map(cell => el('tr', null, cell));
