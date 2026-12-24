@@ -1,0 +1,458 @@
+// 开发用：真实 Chrome（不是 WKWebView）验收 Coda 标签里那一页（view/tab.html，设计 docs/design/phase-5.md 第 3、4、7 节）。
+// 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
+// 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
+// 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
+// 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
+
+const CHROME_CANDIDATES = [
+  process.argv[2],
+  process.env.CHROME_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/chromium',
+].filter(Boolean);
+const chromePath = CHROME_CANDIDATES.find(p => existsSync(p));
+if (!chromePath) {
+  console.error('找不到可用的 Chrome / Chromium，可传路径参数或设置 CHROME_PATH');
+  process.exit(1);
+}
+
+const STARTUP_MS = 30000, CALL_MS = 20000, WAIT_MS = 20000;
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const within = (promise, ms, what) => { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what}超时（${ms / 1000} 秒）`)), ms); })]).finally(() => clearTimeout(timer)); };
+
+// ---- 文件 ----
+
+// 纯色带条纹的 PNG，够高，好让图片下面的位置在它加载前后不一样。
+function png(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set(y % 40 < 20 ? [90, 140, 220] : [240, 180, 80], y * (width * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const CUBE = [
+  'mtllib ../mat/cube.mtl', 'usemtl red',
+  ...[[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]].map(v => `v ${v.join(' ')}`),
+  'f 1 4 3 2', 'f 5 6 7 8', 'f 1 2 6 5', 'f 2 3 7 6', 'f 3 4 8 7', 'f 4 1 5 8', '',
+].join('\n');
+const video = await readFile(path.join(repoRoot, 'test/fixtures/tab-video.webm'));
+// 3 秒的静音 WAV：8 kHz、单声道、8 位。
+function wav(seconds) {
+  const data = Buffer.alloc(8000 * seconds, 128), head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(8000, 24);
+  head.writeUInt32LE(8000, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+const CODE = Array.from({ length: 300 }, (_, i) => `export const value${i + 1} = ${i + 1}; // 第 ${i + 1} 行`).join('\n');
+const files = {
+  'src/app.js': Buffer.from(CODE),
+  'docs/readme.md': Buffer.from([
+    '# 说明', '', '![示意图](../shot.png)', '', '看 [隔壁](other.md#L3)，和 [上级的清单](../list%20%231.txt)。', '',
+    '```js', 'const answer = 42;', '```', '',
+    ...Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 段：这一段的文字足够长，在窄屏里会折成两行，让每一段都有自己的高度。\n`),
+  ].join('\n')),
+  'shot.png': png(320, 200),
+  'page.html': Buffer.from('<!doctype html>\n<title>示例页</title>\n<h1>示例页</h1>\n<p>一段说明文字，带 <strong>加粗</strong> 和 <a href="src/app.js#L10">隔壁的链接</a>。</p>\n<ul>\n<li>第一项</li>\n<li>第二项</li>\n</ul>\n<table><tr><th>名字</th><th>值</th></tr><tr><td>甲</td><td>1</td></tr></table>\n'),
+  'clip.webm': video,
+  'tone.wav': wav(3),
+  'slow.webm': video,
+  'model/cube.obj': Buffer.from(CUBE),
+  'mat/cube.mtl': Buffer.from('newmtl red\nKd 0.8 0.25 0.2\n'),
+  'big.log': Buffer.from(Array.from({ length: 30000 }, (_, i) => `${String(i + 1).padStart(6, '0')} 一行日志，内容内容内容内容内容内容`).join('\n')),
+  'empty.txt': Buffer.alloc(0),
+  // 几张高图在前、字不多：图片没到时页面短得多。
+  'docs/tall.md': Buffer.from([...Array(4).fill('![高图](../tall.png)\n'), ...Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段：这一段的文字足够长，在窄屏里会折成两行，让每一段都有自己的高度。\n`)].join('\n')),
+  'tall.png': png(320, 600),
+};
+
+// ---- 页面里的 window.coda ----
+
+const THEMES = {
+  light: { 'color-scheme': 'light', '--coda-background': '#f5f5f7', '--coda-secondary-background': '#ececf0', '--coda-foreground': '#1d1d1f', '--coda-secondary': '#6e6e73', '--coda-tertiary': '#a1a1a6', '--coda-separator': 'rgba(0,0,0,.1)', '--coda-fill': 'rgba(0,0,0,.06)', '--coda-accent': '#0a6cff', '--coda-orange': '#c25700', '--coda-card': '#fff', '--coda-outline': 'rgba(0,0,0,.12)', '--coda-hover': 'rgba(0,0,0,.05)', '--coda-selection': 'rgba(10,108,255,.16)' },
+  dark: { 'color-scheme': 'dark', '--coda-background': '#1e1e20', '--coda-secondary-background': '#2a2a2d', '--coda-foreground': '#f2f2f4', '--coda-secondary': '#a0a0a8', '--coda-tertiary': '#6c6c72', '--coda-separator': 'rgba(255,255,255,.12)', '--coda-fill': 'rgba(255,255,255,.08)', '--coda-accent': '#4d9bff', '--coda-orange': '#ffa14a', '--coda-card': '#2c2c2f', '--coda-outline': 'rgba(255,255,255,.14)', '--coda-hover': 'rgba(255,255,255,.07)', '--coda-selection': 'rgba(77,155,255,.28)' },
+};
+// 记录和「打开过哪些地址」放 sessionStorage：重新加载后还在。
+const shim = (config) => `<script>
+const config = ${JSON.stringify(config)}, listeners = {};
+const root = document.documentElement;
+root.className = (config.platform === 'ios' ? 'coda-ios' : 'coda-mac') + ' coda-' + config.theme;
+for (const [k, v] of Object.entries(${JSON.stringify(THEMES)}[config.theme])) root.style.setProperty(k, v);
+root.style.setProperty('--coda-font-size', config.platform === 'ios' ? '17px' : '13px');
+root.style.background = 'var(--coda-background)';
+window.__errors = [];
+addEventListener('error', event => window.__errors.push(String(event.message)));
+addEventListener('unhandledrejection', event => window.__errors.push(String(event.reason?.stack ?? event.reason)));
+const origError = console.error;
+console.error = (...args) => { window.__errors.push(args.join(' ')); origError(...args); };
+window.__opens = [];
+window.__saves = 0;
+window.coda = {
+  platform: config.platform, session: null, args: { file: config.file },
+  getState: () => JSON.parse(sessionStorage.getItem(config.file.name) ?? 'null') ?? undefined,
+  setState: value => { window.__saves++; sessionStorage.setItem(config.file.name, JSON.stringify(value)); },
+  on: (name, fn) => { listeners[name] = fn; },
+  open: async url => {
+    window.__opens.push(url);
+    if (window.__openFails === 'old') throw new Error('打不开 ' + url);
+    if (window.__openFails === 'other') throw new Error('文件不存在');
+  },
+  copy: async () => {},
+};
+window.__context = extra => listeners.context({ args: { file: { ...config.file, ...extra } } });
+</script>`;
+
+// ---- 服务 ----
+
+const MIME = { '.wav': 'audio/wav', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.png': 'image/png', '.md': 'text/markdown', '.txt': 'text/plain' };
+const requests = []; // { file, method, range }
+const refuse = new Set(); // 这些文件的整份读取回 500
+let late = null; // 不为 null 时图片的回应先扣着
+let loads = 0, pageConfig = null;
+
+function serveFile(req, res, url) {
+  if (url.search) return void res.writeHead(404).end(); // 带查询参数的地址读不到
+  const parts = url.pathname.split('/').slice(3).map(decodeURIComponent); // /f/<地址号>/…
+  const last = parts.at(-1);
+  if (last.startsWith('~')) parts[parts.length - 1] = last.slice(1); // 文件自己的地址：最后一段不是原样的文件名
+  const name = parts.join('/'), data = files[name];
+  requests.push({ file: name, method: req.method, range: req.headers.range ?? null });
+  if (refuse.has(name) && req.method === 'GET' && !req.headers.range) return void res.writeHead(500).end();
+  if (data === undefined) return void res.writeHead(404).end();
+  const headers = { 'content-type': MIME[path.extname(name)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  if (req.method === 'HEAD') return void res.writeHead(200, { ...headers, 'content-length': data.length }).end();
+  if (range) {
+    const from = range[1] === '' ? Math.max(0, data.length - Number(range[2])) : Number(range[1]);
+    const to = range[1] === '' || range[2] === '' ? data.length : Math.min(data.length, Number(range[2]) + 1);
+    if (from >= data.length) return void res.writeHead(416, { 'content-range': `bytes */${data.length}` }).end();
+    return void res.writeHead(206, { ...headers, 'content-length': to - from, 'content-range': `bytes ${from}-${to - 1}/${data.length}` }).end(data.subarray(from, to));
+  }
+  res.writeHead(200, { ...headers, 'content-length': data.length });
+  if (late && name.endsWith('.png')) return void late.push(() => res.end(data));
+  if (name !== 'slow.webm') return void res.end(data);
+  // 很慢的整份读取：每半秒给 1 KiB，页面应当改用地址。
+  let at = 0;
+  const timer = setInterval(() => res.write(data.subarray(at, at += 1024)), 500);
+  res.on('close', () => clearInterval(timer));
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname.startsWith('/f/')) return serveFile(req, res, url);
+    const file = path.join(repoRoot, path.normalize(decodeURIComponent(url.pathname)));
+    if (!file.startsWith(path.join(repoRoot, 'view') + path.sep)) throw new Error('越界');
+    let data = await readFile(file);
+    if (url.pathname === '/view/tab.html') {
+      const { name, ...config } = pageConfig;
+      const parts = name.split('/'), base = parts.pop();
+      const address = `/f/${++loads}/${[...parts, `~${base}`].map(encodeURIComponent).join('/')}`;
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      data = data.toString().replace('<script type="module"', `${shim({ ...config, file: { name: base, url: origin + address, ...(config.line ? { line: config.line } : {}) } })}<script type="module"`);
+    }
+    res.writeHead(200, { 'content-type': `${MIME[path.extname(file)] ?? 'application/octet-stream'}; charset=utf-8` });
+    res.end(data);
+  } catch { res.writeHead(404); res.end('not found'); }
+});
+
+// ---- Chrome ----
+
+let profile = null, chrome = null, ws = null, exitCode = 1;
+const thrown = [];
+const waiting = new Map();
+let seq = 0;
+const send = (method, params = {}) => within(new Promise((resolve, reject) => {
+  if (ws?.readyState !== WebSocket.OPEN) return reject(new Error(`CDP 没有连接，不能发 ${method}`));
+  const id = ++seq;
+  waiting.set(id, { resolve, reject });
+  ws.send(JSON.stringify({ id, method, params }));
+}), CALL_MS, `CDP ${method}`);
+const evaluate = async expression => {
+  const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (exceptionDetails) throw new Error(`页面脚本出错：${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+  return result.value;
+};
+const until = async (expression, what) => {
+  const deadline = Date.now() + WAIT_MS;
+  for (;;) {
+    const value = await evaluate(expression).catch(() => false);
+    if (value) return value;
+    if (Date.now() >= deadline) throw new Error(`等不到：${what}（等了 ${WAIT_MS / 1000} 秒）；页面现在：${JSON.stringify(await evaluate(`[document.body.innerText.slice(0, 200), window.__errors]`).catch(() => null))}${thrown.join(' | ')}`);
+    await wait(50);
+  }
+};
+async function stop(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  child.kill();
+  if (await Promise.race([exited.then(() => true), wait(3000).then(() => false)])) return;
+  child.kill('SIGKILL');
+  await exited;
+}
+const check = (name, detail) => console.log(`✔ ${name}${detail === undefined ? '' : `  ${JSON.stringify(detail)}`}`);
+
+const SIZES = { mac: [560, 640], ios: [390, 760] };
+// 等上一页真的换掉了（记号没了）再等条件，免得读到旧页面。
+async function navigated(go, ready, what) {
+  await evaluate('window.__old = true').catch(() => {});
+  await go();
+  await until(`!window.__old && document.readyState === 'complete' && (${ready})`, what);
+}
+async function open(name, ready, { platform = 'mac', theme = 'light', line, fresh = true } = {}) {
+  const [width, height] = SIZES[platform];
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: platform === 'ios' });
+  pageConfig = { name, platform, theme, line };
+  if (fresh) await evaluate('sessionStorage.clear()').catch(() => {});
+  await navigated(() => send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/view/tab.html?${seq}` }), ready, `打开 ${name}`);
+}
+const reload = ready => navigated(() => send('Page.reload'), ready, '重新加载');
+const stateOf = name => evaluate(`JSON.parse(sessionStorage.getItem(${JSON.stringify(name)}) ?? 'null')`);
+const saved = (name, test, what) => until(`(s => s && (${test}))(JSON.parse(sessionStorage.getItem(${JSON.stringify(name)}) ?? 'null'))`, what);
+const clean = async what => assert.deepEqual(await evaluate('window.__errors'), [], `${what}：页面没有报错`);
+const scrollTop = `document.querySelector('.pbody').scrollTop`;
+const scrollTo = top => evaluate(`document.querySelector('.pbody').scrollTop = ${top}`);
+const metaText = `document.querySelector('.pmeta')?.textContent`;
+
+// 源码第 n 行在行号列里的位置和标记的位置。
+const lineRects = n => evaluate(`(() => {
+  const gutter = document.querySelector('.gutter').firstChild, at = gutter.data.split('\\n').slice(0, ${n - 1}).join('\\n').length + 1, range = document.createRange();
+  range.setStart(gutter, at); range.setEnd(gutter, at + ${String(n).length});
+  const body = document.querySelector('.pbody').getBoundingClientRect(), mark = document.querySelector('.lmark').getBoundingClientRect(), number = range.getBoundingClientRect();
+  return { offset: Math.abs((number.top + number.bottom) / 2 - (mark.top + mark.bottom) / 2), inView: mark.top >= body.top && mark.bottom <= body.bottom };
+})()`);
+
+try {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  profile = await mkdtemp(path.join(tmpdir(), 'rm-tab-'));
+  chrome = spawn(chromePath, [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+    '--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const wsUrl = await within(new Promise((resolve, reject) => {
+    let stderr = '';
+    chrome.stderr.on('data', chunk => { stderr += chunk; const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderr); if (m) resolve(m[1]); });
+    chrome.once('error', error => reject(new Error(`Chrome 启动失败：${error.message}`)));
+    chrome.once('exit', code => reject(new Error(`Chrome 提前退出（${code}）：${stderr.slice(-400)}`)));
+  }), STARTUP_MS, 'Chrome 启动');
+  const listUrl = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '/json/list');
+  const target = await within((async () => { for (;;) { const page = (await (await fetch(listUrl)).json()).find(x => x.type === 'page'); if (page) return page; await wait(100); } })(), STARTUP_MS, '找页面目标');
+  ws = new WebSocket(target.webSocketDebuggerUrl);
+  ws.addEventListener('message', event => { const m = JSON.parse(event.data); if (m.method === 'Runtime.exceptionThrown') thrown.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); const entry = waiting.get(m.id); if (!entry) return; waiting.delete(m.id); if (m.error) entry.reject(new Error(`CDP ${m.error.message}`)); else entry.resolve(m.result); });
+  ws.addEventListener('close', () => { for (const { reject } of waiting.values()) reject(new Error('CDP 连接断开')); waiting.clear(); });
+  await within(new Promise((resolve, reject) => { ws.addEventListener('open', resolve); ws.addEventListener('error', () => reject(new Error('CDP 连接失败'))); }), STARTUP_MS, 'CDP 连接');
+  await send('Page.enable');
+  await send('Runtime.enable');
+
+  // 代码：行号、查找、回到原处。
+  const colored = `document.querySelector('.code .hljs-keyword')`;
+  await open('src/app.js', `${colored} && document.querySelector('.lmark')`, { line: 200 });
+  const jumped = await lineRects(200);
+  assert.ok(jumped.offset < 3 && jumped.inView, `第 200 行在可视区里，标记和行号对齐 ${JSON.stringify(jumped)}`);
+  check('代码带行号：滚到那一行并标出来', jumped);
+  assert.equal(await evaluate(`document.querySelector('[aria-label="查找"]').hidden`), false);
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true }))`);
+  assert.equal(await evaluate(`document.querySelector('.fbar').hidden`), false);
+  await evaluate(`document.querySelector('.fdone').click()`);
+  await scrollTo(900);
+  await saved('app.js', 's.top === 900 && s.line === 200', '记下位置');
+  const firstUrl = await evaluate('window.coda.args.file.url');
+  await reload(`${colored} && ${scrollTop} === 900`);
+  assert.notEqual(await evaluate('window.coda.args.file.url'), firstUrl, '重新加载后地址换了');
+  check('切走再回来（地址换了）：回到刚才的位置，不再跳到那一行');
+  await evaluate('window.__context({ line: 30 })');
+  await until(`${scrollTop} < 900`, '跳到第 30 行');
+  const again = await lineRects(30);
+  assert.ok(again.offset < 3 && again.inView, JSON.stringify(again));
+  check('页面露着时又打开并带行号：到那一行', again);
+  await clean('代码');
+
+  // 大文本：分段读，到上限为止。
+  requests.length = 0;
+  await open('big.log', `/只显示前 1\\.0 MiB/.test(${metaText})`);
+  const ranges = requests.filter(r => r.file === 'big.log').map(r => r.range);
+  assert.ok(ranges.length >= 4 && ranges.every(r => /^bytes=\d+-\d+$/.test(r)) && ranges.at(-1).endsWith(`-${1024 * 1024 - 1}`), JSON.stringify(ranges));
+  check('大文本：一段一段地读，到 1 MiB 为止', { requests: ranges.length });
+  await clean('大文本');
+  await open('big.log', `document.querySelector('.lmark')`, { line: 12000 });
+  const far = await lineRects(12000);
+  assert.ok(far.offset < 3 && far.inView, `第 12000 行 ${JSON.stringify(far)}`);
+  check('很靠后的行号也不偏', far);
+  await open('empty.txt', `/1 行 · 0 B/.test(${metaText})`);
+  await clean('空文件');
+  await open('gone.txt', `/文件已不存在/.test(document.body.innerText)`);
+  assert.equal(await evaluate(`[...document.querySelectorAll('.empty button')].map(b => b.textContent).join()`), '重试');
+  check('空文件和不存在的文件');
+
+  // Markdown：上级目录的图片、链接、回到原处。
+  const imageLoaded = `document.querySelector('.md-img')?.naturalWidth === 320`;
+  await open('docs/readme.md', imageLoaded);
+  const click = async (index, fails) => {
+    await evaluate(`window.__opens.length = 0; window.__openFails = ${JSON.stringify(fails)}; document.querySelector('.hint').hidden = true; document.querySelectorAll('.md a')[${index}].click()`);
+    await wait(100);
+    return evaluate(`({ opened: window.__opens, hint: document.querySelector('.hint').hidden ? null : document.querySelector('.hint').textContent })`);
+  };
+  const base = (await evaluate('window.coda.args.file.url')).replace(/[^/]+$/, '');
+  assert.deepEqual(await click(0), { opened: [`${base}other.md#L3`], hint: null });
+  assert.equal((await click(1, 'old')).hint, '更新 Coda 后才能打开这个链接');
+  assert.deepEqual(await click(1, 'other'), { opened: [new URL('../list%20%231.txt', base).href], hint: '打不开链接：文件不存在' });
+  check('链接：新标签打开、旧客户端、别的原因');
+  await scrollTo(1200);
+  await saved('readme.md', 's.top === 1200', '记下位置');
+  const paragraph = `[...document.querySelectorAll('.md p')].find(p => p.getBoundingClientRect().bottom > document.querySelector('.pbody').getBoundingClientRect().top)?.textContent`;
+  const reading = await evaluate(paragraph);
+  await reload(imageLoaded);
+  await wait(300);
+  assert.equal(await evaluate(paragraph), reading, `回到原来那一段（位置 ${await evaluate(scrollTop)}）`);
+  check('Markdown 切走再回来：还在原来那一段', { top: await evaluate(scrollTop) });
+  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '源码').click()`);
+  await saved('readme.md', `s.mode === 'source'`, '记下源码方式');
+  await reload(`document.querySelector('.code')`);
+  check('显示方式记住了');
+  await clean('Markdown');
+
+  // 图片晚到，连着重建两次。图片没到时页面可能一直算没加载完，这里不等 load。
+  const allLoaded = `[...document.querySelectorAll('.md-img')].filter(i => i.naturalHeight === 600).length === 4`;
+  await open('docs/tall.md', allLoaded);
+  await scrollTo(3000);
+  await saved('tall.md', 's.top === 3000', '记下位置');
+  const place = await evaluate(paragraph);
+  late = [];
+  for (let n = 0; n < 2; n++) {
+    await evaluate('window.__old = true');
+    await send('Page.reload');
+    await until(`!window.__old && window.__saves > 0`, '图片没到时的那次保存');
+    assert.ok(await evaluate(`${scrollTop} < 3000`), '图片没到，位置被夹短');
+    assert.equal((await stateOf('tall.md')).top, 3000);
+  }
+  late.splice(0).forEach(go => go());
+  late = null;
+  await until(`${allLoaded} && ${scrollTop} === 3000`, '图片到了以后回到原处');
+  assert.equal(await evaluate(paragraph), place);
+  check('图片晚到、连着重建两次：还在原来那一段');
+  await clean('图片晚到');
+
+  // HTML。
+  await open('page.html', `document.querySelector('.md h1')`);
+  await evaluate('window.__context({ line: 3 })');
+  await until(`document.querySelector('.lmark')`, 'HTML 带行号换到源码');
+  const source = await lineRects(3);
+  assert.ok(source.offset < 3 && source.inView, JSON.stringify(source));
+  check('HTML 带行号：看源码的那一行', source);
+  await clean('HTML');
+
+  // 视频。
+  const video = `document.querySelector('video')`;
+  const playable = `${video}?.readyState >= 1`;
+  await open('clip.webm', `${playable} && ${video}.src.startsWith('blob:')`);
+  assert.equal(Math.round(await evaluate(`${video}.duration`)), 8);
+  await evaluate(`${video}.currentTime = 3`);
+  await saved('clip.webm', 's.time === 3', '记下进度');
+  await reload(`${playable} && ${video}.currentTime === 3`);
+  assert.equal(await evaluate(`${video}.paused`), true);
+  check('Mac 的视频读进内存再播；回来停在原处、不自动播');
+  requests.length = 0;
+  await open('slow.webm', video);
+  await until(`${video}.getAttribute('src') && ${video}.src.startsWith('http') && ${video}.readyState >= 3 && !/正在准备|读取中/.test(document.querySelector('.media').textContent)`, '改用地址并能播');
+  assert.ok(requests.some(r => r.range), '改用地址后由播放器按 Range 取');
+  check('读不完的改用地址，能播之后提示收掉');
+  requests.length = 0;
+  await open('clip.webm', `${playable} && ${video}.src.startsWith('http')`, { platform: 'ios' });
+  assert.ok(!requests.some(r => r.method === 'GET' && r.range === null), 'iPhone 不整份读');
+  check('iPhone 直接用地址');
+  await clean('视频');
+
+  // 音频。
+  const audio = `document.querySelector('audio')`;
+  await open('tone.wav', `${audio}?.readyState >= 1 && ${audio}.src.startsWith('blob:')`);
+  assert.equal(Math.round(await evaluate(`${audio}.duration`)), 3);
+  await evaluate(`${audio}.currentTime = 2`);
+  await saved('tone.wav', 's.time === 2', '记下进度');
+  await reload(`${audio}?.readyState >= 1 && ${audio}.currentTime === 2`);
+  assert.equal(await evaluate(`${audio}.paused`), true);
+  check('音频同样读进内存再播，回来停在原处');
+  await clean('音频');
+
+  // 3D：伴随的 .mtl 在隔壁目录。
+  const drawn = `/6 面|12 面/.test(${metaText}) && document.querySelector('.mcanvas')`;
+  requests.length = 0;
+  await open('model/cube.obj', drawn);
+  await until(`document.querySelector('.mstatus').hidden`, '模型画出来');
+  assert.ok(requests.some(r => r.file === 'mat/cube.mtl'), 'mtl 读到了');
+  await reload(drawn);
+  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '文本').click()`);
+  await saved('cube.obj', `s.mode === 'text'`, '记下文本方式');
+  await reload(`/mtllib/.test(document.querySelector('.code .text')?.textContent)`);
+  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '3D').click()`);
+  await until(`(${drawn}) && document.querySelector('.mstatus').hidden`, '切回 3D');
+  files['model/broken.obj'] = files['model/cube.obj'];
+  refuse.add('model/broken.obj');
+  await open('model/broken.obj', `/取不到模型文件/.test(document.body.innerText)`);
+  refuse.clear();
+  await evaluate(`[...document.querySelectorAll('.mstatus button')].find(b => b.textContent === '重试').click()`);
+  await until(`(${drawn}) && document.querySelector('.mstatus').hidden`, '重试后画出来');
+  thrown.length = 0;
+  await clean('3D');
+  check('3D：模型和隔壁目录的 .mtl 都读到，重新加载后照画');
+
+  // 截图。
+  const shots = await mkdtemp(path.join(tmpdir(), 'rm-tab-shots-'));
+  const cards = [
+    ['code', 'src/app.js', colored, 20],
+    ['markdown', 'docs/readme.md', imageLoaded],
+    ['html', 'page.html', `document.querySelector('.md h1')`],
+    ['video', 'clip.webm', `${video}?.readyState >= 2`],
+    ['3d', 'model/cube.obj', `${drawn} && document.querySelector('.mstatus').hidden`],
+  ];
+  for (const platform of ['mac', 'ios']) for (const theme of ['light', 'dark']) for (const [card, name, ready, line] of cards) {
+    await open(name, ready, { platform, theme, line });
+    await wait(200);
+    assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), `${card} ${platform}：页面不横向溢出`);
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path.join(shots, `${card}-${platform}-${theme}.png`), Buffer.from(data, 'base64'));
+  }
+  check('截图', { dir: shots, count: cards.length * 4 });
+
+  assert.deepEqual(thrown, [], '页面没有未接住的异常');
+  exitCode = 0;
+  console.log('tab 验收通过');
+} catch (error) {
+  console.error(error);
+} finally {
+  ws?.close();
+  await stop(chrome);
+  if (server.listening) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+process.exit(exitCode);

@@ -119,6 +119,19 @@ const CODA_REFUSED = new Set(['ts', 'mts', 'plist', 'bin', '3mf']);
 // 查证过 Coda 播放器不支持的视频：按扩展名直接不预览，不读字节（mkv 容器不支持，avi 的 canPlayType 说 maybe 但实际报错）。
 const NO_PREVIEW = new Set(['mkv', 'avi']);
 
+// 标签里由我们画的后缀（设计 docs/design/phase-5.md 第 6 节）：视图 → 后缀，清单里的 views、fileViewers 和模块登记的视图都以它为准。
+// 后缀发布以后不能换视图：Coda 记的是「这个后缀用哪个视图」，换了，选过我们的人会掉回内置预览。要加后缀，放进还有空位的视图。
+export const TAB_VIEWERS = Object.freeze(Object.fromEntries(Object.entries({
+  'tab-markdown': 'md markdown mdx',
+  'tab-html': 'html htm xhtml',
+  'tab-media': 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm',
+  'tab-model': 'glb gltf stl obj ply 3mf',
+  'tab-text-1': 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx',
+  'tab-text-2': 'ts tsx mts cts py pyw pyi go rs swift java kt kts c h cc cpp cxx hpp hh',
+  'tab-text-3': 'm mm cs php rb erb lua r pl pm dart scala vue sh bash zsh fish mk dockerfile diff',
+  'tab-text-4': 'patch graphql gql sql toml ini cfg mod sum gradle lock log mtl',
+}).map(([view, extensions]) => [view, Object.freeze(extensions.split(' '))])));
+
 function extensionOf(name) {
   const str = String(name);
   const base = str.slice(str.lastIndexOf('/') + 1);
@@ -147,6 +160,13 @@ export function openCategoryOf(name) {
   const media = mediaOf(name);
   if (media) return media.kind; // 'image' | 'audio' | 'video' | 'model' 与 OpenCategory 一致
   return OpenCategory.TEXT;
+}
+
+// 文件内容算哪一种、页面最多拿到前多少字节：模块的分块读取和标签页的来源都用这两个。head 是开头最多 SNIFF_BYTES 字节，图片不看它。
+export const contentKindOf = (name, head) => (imageType(name) !== null ? ContentKind.IMAGE : head.includes(0) ? ContentKind.BINARY : ContentKind.TEXT);
+export function contentEnd(kind, size) {
+  if (kind === ContentKind.TEXT) return Math.min(size, TEXT_LIMIT);
+  return kind === ContentKind.IMAGE && size <= IMAGE_LIMIT ? size : 0;
 }
 
 // 流式服务肯供应的文件的 MIME 类型：只有页面自己要用的，即能预览的媒体和模型的伴随文件；其余返回 null（服务回 415）。

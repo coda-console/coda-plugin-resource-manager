@@ -11,7 +11,7 @@ const VENDOR = './vendor/three';
 
 // 带标题的错误：标题和说明显示在模型位置。
 class Friendly extends Error {
-  constructor(title, detail = '') { super(detail || title); this.title = title; this.detail = detail; }
+  constructor(title, detail = '', unread = false) { super(detail || title); this.title = title; this.detail = detail; this.unread = unread; } // unread：文件没取到，再试一次可能就好
 }
 
 const count = value => value.toLocaleString('zh-CN');
@@ -37,7 +37,7 @@ const browser = {
 
 // 在 body 里挂一个模型视图。files、resolve 是来源的地址对象和相对目标的解析；head 是预览头部里留给检视选择的槽（可选）；size 是文件大小（超过 64 MiB 先问）；onMeta(parts)：把「N 面」「K 段动画」及检视元信息交给预览头部的元信息行。
 // 返回 { cancel, dispose }：cancel 只停加载和动画循环（预览逻辑关闭时），dispose 释放一切（画面退场后）。
-export function mountViewer({ body, head = null, files, resolve, path, size, version, onMeta = () => {}, env = {} }) {
+export function mountViewer({ body, head = null, files, resolve, path, size, version, hint = null, retry = null, onMeta = () => {}, env = {} }) {
   const { engine, fetch: get, raf, caf, now, paint, hasWebGL, reducedMotion } = { ...browser, ...env };
   const ext = extensionOf(path);
 
@@ -93,10 +93,10 @@ export function mountViewer({ body, head = null, files, resolve, path, size, ver
     Object.assign(held, { wrapper: null, inspector: null, canvas: null, renderer: null, controls: null, observer: null, mixer: null, envTarget: null, manager: null });
   };
   const say = (text, ...extra) => { status.hidden = false; status.replaceChildren(h('p', {}, text), ...extra.filter(Boolean)); }; // 真 DOM 的 replaceChildren 会把 null 变成文字「null」
-  const fail = (title, detail) => {
+  const fail = (title, detail, unread = false) => {
     resetButton.hidden = bar.hidden = uvBar.hidden = uvRange.hidden = inspectSelect.hidden = true;
     if (head) { head.replaceChildren(); head.hidden = true; }
-    say(title, detail ? h('p', { class: 'secondary caption' }, detail) : null);
+    say(title, ...[detail, hint].filter(Boolean).map(text => h('p', { class: 'secondary caption' }, text)), unread && retry ? h('button', { class: 'link', onclick: retry }, '重试') : null);
   };
 
   // 整份读进一个预先按 content-length 分配的缓冲区，边读边报进度。
@@ -104,9 +104,9 @@ export function mountViewer({ body, head = null, files, resolve, path, size, ver
     let res;
     try { res = await get(url, { signal: abort.signal }); } catch (error) {
       if (dead) throw error;
-      throw new Friendly('取不到模型文件', `${label}：${error?.message ?? error}`);
+      throw new Friendly('取不到模型文件', `${label}：${error?.message ?? error}`, true);
     }
-    if (!res.ok) throw new Friendly('取不到模型文件', `${label}：HTTP ${res.status}`);
+    if (!res.ok) throw new Friendly('取不到模型文件', `${label}：HTTP ${res.status}`, true);
     const total = Number(res.headers.get('content-length')) || 0;
     if (!(res.body && total)) return new Uint8Array(await res.arrayBuffer());
     let bytes = new Uint8Array(total), got = 0;
@@ -309,7 +309,7 @@ export function mountViewer({ body, head = null, files, resolve, path, size, ver
   run().catch(error => {
     if (dead) return;
     release(); // 失败了就不占着显卡
-    if (error instanceof Friendly) return fail(error.title, error.detail);
+    if (error instanceof Friendly) return fail(error.title, error.detail, error.unread);
     fail('加载出错', String(error?.message ?? error));
   });
 

@@ -101,6 +101,7 @@ export class Element extends Emitter {
       return tag !== undefined && (tag === '' || this.tagName === tag.toUpperCase()) && classes.split('.').filter(Boolean).every(name => this.classList.contains(name));
     });
   }
+  querySelectorAll(selector) { return this.find(node => node !== this && node.matches(selector)); }
   closest(selector) {
     for (let at = this; at instanceof Element; at = at.parent) if (at.matches(selector)) return at;
     return null;
@@ -145,7 +146,7 @@ export async function loadApp(t, coda, { entry = 'app.mjs', ids = ['bar', 'brows
   const elements = Object.fromEntries(ids.map(id => [id, new Element('div')]));
   // 和 index.html 一样：#browse 里是搜索框和三个面板（树页以外的页面没有这些 id）。
   if (elements.browse) elements.browse.append(...['searchbar', 'tree', 'grid', 'search'].map(id => elements[id]));
-  elements.bar.hidden = true;
+  if (elements.bar) elements.bar.hidden = true;
   for (const id of ['menu', 'submenu', 'hint']) if (elements[id]) elements[id].hidden = true;
   const windowEmitter = new Emitter(), documentEmitter = new Emitter(), resizers = [];
   const dom = {
@@ -190,3 +191,4 @@ export async function loadApp(t, coda, { entry = 'app.mjs', ids = ['bar', 'brows
 }
 
 export const loadFileApp = (t, coda) => loadApp(t, coda, { entry: 'file-app.mjs', ids: ['bar', 'preview', 'notice', 'menu', 'hint'] });
+export const loadTabApp = (t, coda) => loadApp(t, coda, { entry: 'tab-app.mjs', ids: ['preview', 'hint'] });

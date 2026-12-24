@@ -18,15 +18,34 @@
     "test:webgl": "node test/harness/inspect3d.mjs",
     "test:rich-find": "node test/harness/rich-find.mjs",
     "test:html-preview": "node test/harness/html-preview.mjs",
+    "test:tab": "node test/harness/tab.mjs",
     "check:coda": "npx --yes @coda-console/plugin-check@0.8.31 . --manifest"
   },
-  "engines": { "coda": 3 },
+  "engines": { "coda": 23 },
   "main": "main.mjs",
   "uses": { "coda/thread@1": ["read", "workspace", "append-draft"] },
   "contributes": {
     "views": [
       { "id": "files", "title": "资源管理器", "entry": "view/index.html", "in": ["side"], "icon": "folder", "frame": "canvas" },
-      { "id": "file", "title": "文件", "entry": "view/file.html", "frame": "canvas" }
+      { "id": "file", "title": "文件", "entry": "view/file.html", "frame": "canvas" },
+      { "id": "tab-markdown", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-html", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-media", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-model", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-text-1", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-text-2", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-text-3", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" },
+      { "id": "tab-text-4", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" }
+    ],
+    "fileViewers": [
+      { "view": "tab-markdown", "extensions": ["md", "markdown", "mdx"] },
+      { "view": "tab-html", "extensions": ["html", "htm", "xhtml"] },
+      { "view": "tab-media", "extensions": ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "m4v", "mov", "webm"] },
+      { "view": "tab-model", "extensions": ["glb", "gltf", "stl", "obj", "ply", "3mf"] },
+      { "view": "tab-text-1", "extensions": ["txt", "text", "csv", "tsv", "json", "jsonc", "json5", "yaml", "yml", "xml", "plist", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx"] },
+      { "view": "tab-text-2", "extensions": ["ts", "tsx", "mts", "cts", "py", "pyw", "pyi", "go", "rs", "swift", "java", "kt", "kts", "c", "h", "cc", "cpp", "cxx", "hpp", "hh"] },
+      { "view": "tab-text-3", "extensions": ["m", "mm", "cs", "php", "rb", "erb", "lua", "r", "pl", "pm", "dart", "scala", "vue", "sh", "bash", "zsh", "fish", "mk", "dockerfile", "diff"] },
+      { "view": "tab-text-4", "extensions": ["patch", "graphql", "gql", "sql", "toml", "ini", "cfg", "mod", "sum", "gradle", "lock", "log", "mtl"] }
     ]
   }
 }
