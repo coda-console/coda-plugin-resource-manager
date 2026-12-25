@@ -25,12 +25,12 @@ const b64 = text => Buffer.from(text).toString('base64');
 
 // ---- 行菜单 ----
 
-test('行菜单（Mac）：打开（文件夹写展开；文件另有「预览方式」）、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性，顺序固定', async t => {
+test('行菜单（Mac）：打开（文件夹写展开；文件另有「打开方式」）、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性，顺序固定', async t => {
   const { page } = await start(t, { platform: 'mac' });
   for (const [name, head, headShape] of [
-    ['a.txt', ['打开', '预览方式'], ['BUTTON', 'BUTTON']],
+    ['a.txt', ['打开', '打开方式'], ['BUTTON', 'BUTTON']],
     ['src', ['展开'], ['BUTTON']],
-    ['in.txt', ['打开', '预览方式'], ['BUTTON', 'BUTTON']],
+    ['in.txt', ['打开', '打开方式'], ['BUTTON', 'BUTTON']],
   ]) {
     rightClick(page, name);
     assert.deepEqual(labels(page), [...head, '添加到聊天', '复制相对路径', '复制绝对路径', '属性'], name);
@@ -47,11 +47,11 @@ test('行菜单：link、other（不能打开的）没有「添加到聊天」�
   }
 });
 
-test('iPhone 长按出同样的菜单（文件带「预览方式」）', async t => {
+test('iPhone 长按出同样的菜单（文件带「打开方式」）', async t => {
   const { page, tick } = await start(t);
   rowNamed(page, 'a.txt').dispatch('pointerdown', { pointerId: 1, isPrimary: true, clientX: 5, clientY: 6 });
   tick(500);
-  assert.deepEqual(labels(page), ['预览方式', '添加到聊天', '复制相对路径', '复制绝对路径', '属性']);
+  assert.deepEqual(labels(page), ['打开方式', '添加到聊天', '复制相对路径', '复制绝对路径', '属性']);
 });
 
 test('添加到聊天：发 add_text，路径是相对路径、block 为 false；成功提示「已添加到输入框」约 2 秒，普通样式', async t => {
