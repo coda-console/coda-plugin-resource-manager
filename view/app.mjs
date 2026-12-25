@@ -139,7 +139,7 @@ function clearSearch() {
 }
 const preview = mountPreview($('preview'), {
   source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
-  canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单「预览方式」里选 Coda
+  canOpenInCoda: path => canOpenExternal(path), openInCoda: path => openFileAs(path, OpenWith.CODA), // 「不预览」提示里的按钮，同行菜单「打开方式」里选 Coda
   // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
   back: isIOS ? null : closePreview,
@@ -230,7 +230,7 @@ function openFile(path, { select = true, via = wayOf(path), chosen = false } = {
   cancelExternal();
   openInline(path, { select });
 }
-// 用户选了预览方式：立即用它打开，并按类别记住（之后双击、轻点照用）；白板只管这一次，什么都不记。
+// 用户选了打开方式：立即用它打开，并按类别记住（之后双击、轻点照用）；白板只管这一次，什么都不记。
 function openFileAs(path, mode, { select = true } = {}) {
   if (!isBoard(path)) {
     persisted.openWith[openCategoryOf(path)] = mode;
@@ -563,12 +563,12 @@ preview.onScroll(menu.hide);
 // ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
 // 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有复制路径和属性。
-// 行菜单里的「预览方式」（目录树、图标视图、搜索结果共用）：只给能交给 Coda 打开的普通文件。单选，勾的是点一下会用的那种。
+// 行菜单里的「打开方式」（目录树、图标视图、搜索结果共用）：只给能交给 Coda 打开的普通文件。单选，勾的是点一下会用的那种。
 function previewWayItem(row, { select }) {
   if (row.kind !== EntryKind.FILE || !canOpenExternal(row.path)) return [];
   const ways = [...(isBoard(row.path) ? [[ARTIFACTS, 'Artifacts']] : []), [OpenWith.CODA, 'Coda'], [OpenWith.INLINE, '资源管理器']];
   const current = wayOf(row.path);
-  return [{ label: '预览方式', submenu: { items: ways.map(([way, label]) => ({ label, radio: true, checked: way === current, run: taken(() => {
+  return [{ label: '打开方式', submenu: { items: ways.map(([way, label]) => ({ label, radio: true, checked: way === current, run: taken(() => {
     if (!select && search.select(row.path)) hits.select();
     openFileAs(row.path, way, { select });
   }) })) } }];
@@ -576,7 +576,7 @@ function previewWayItem(row, { select }) {
 function pathMenu(event, row) {
   press.reset(); // 长按弹出菜单：按下反馈立即去掉
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER;
-  // Mac 的第一项和双击是同一个动作（右键不改选中）；文件夹在列表里写展开或收起，别的写打开。iPhone 轻点就是打开，不放默认打开项，仅文件提供「预览方式」。
+  // Mac 的第一项和双击是同一个动作（右键不改选中）；文件夹在列表里写展开或收起，别的写打开。iPhone 轻点就是打开，不放默认打开项，仅文件提供「打开方式」。
   const folder = row.kind === EntryKind.DIR, listed = model.view !== View.ICONS;
   const primary = isIOS || dead ? [] : [{ label: folder && listed ? (row.open ? '收起' : '展开') : '打开', run: taken(() => browser().activate(row)) }];
   const openItems = [...primary, ...previewWayItem(row, { select: true })];
@@ -592,9 +592,9 @@ function pathMenu(event, row) {
   ] });
 }
 
-// 结果的行菜单：同目录树（打开、预览方式、添加到聊天、复制路径、属性），另加「在目录中显示」。
+// 结果的行菜单：同目录树（打开、打开方式、添加到聊天、复制路径、属性），另加「在目录中显示」。
 // 菜单是按打开菜单时那一行的路径和来源（结果）做的：菜单开着时结果被换掉，执行的操作仍按那时的路径，来源仍算结果。
-// iPhone 轻点就是打开，菜单里不放「打开」，仅文件提供「预览方式」。
+// iPhone 轻点就是打开，菜单里不放「打开」，仅文件提供「打开方式」。
 function resultMenu(event, row) {
   press.reset();
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER, { path } = row;

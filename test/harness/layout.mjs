@@ -685,13 +685,13 @@ try {
   const ROW_ITEMS = ['添加到聊天', '复制相对路径', '复制绝对路径', '属性'], ROW_SHAPE = ['BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
   // Mac 的第一项是「打开」，后面一条分隔线；iPhone 轻点就是打开，菜单不加。
   const MAC_OPEN = ['打开', ...ROW_ITEMS], MAC_SHAPE = ['BUTTON', 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
-  // 能交给 Coda 的文件（notes.txt）另有「预览方式」一项：Mac 跟在「打开」后面，iPhone 在最前面，后面都是一条分隔线。
-  const FILE_ITEMS = { mac: ['打开', '预览方式', ...ROW_ITEMS], ios: ['预览方式', ...ROW_ITEMS] };
-  // 「预览方式」这一层：Mac 放得下时在侧面板里，放不下和 iPhone 一样换进根面板（多一个「返回」）。
+  // 能交给 Coda 的文件（notes.txt）另有「打开方式」一项：Mac 跟在「打开」后面，iPhone 在最前面，后面都是一条分隔线。
+  const FILE_ITEMS = { mac: ['打开', '打开方式', ...ROW_ITEMS], ios: ['打开方式', ...ROW_ITEMS] };
+  // 「打开方式」这一层：Mac 放得下时在侧面板里，放不下和 iPhone 一样换进根面板（多一个「返回」）。
   const wayMenu = `(() => { const sub = document.getElementById('submenu'), panel = sub.hidden ? document.getElementById('menu') : sub, r = panel.getBoundingClientRect(), items = [...panel.querySelectorAll('button')];
     return { flyout: !sub.hidden, names: items.map(x => x.textContent), checked: items.filter(x => x.getAttribute('aria-checked') === 'true').map(x => x.textContent), heights: items.map(x => x.getBoundingClientRect().height),
       left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight }; })()`;
-  const openWays = async () => { await evaluate(`[...document.querySelectorAll('#menu button')].find(x => x.textContent === '预览方式').click()`); return evaluate(wayMenu); };
+  const openWays = async () => { await evaluate(`[...document.querySelectorAll('#menu button')].find(x => x.textContent === '打开方式').click()`); return evaluate(wayMenu); };
   const FILE_SHAPE = { mac: ['BUTTON', ...MAC_SHAPE], ios: ['BUTTON', 'HR', ...ROW_SHAPE] };
   for (const [size, platform, theme] of [['mac', 'mac', 'light'], ['mac', 'mac', 'dark'], ['portrait', 'ios', 'light'], ['landscape', 'ios', 'dark']]) {
     await open(size, platform, theme);
@@ -700,11 +700,11 @@ try {
     const file = await evaluate(menuInfo);
     const body = file.shape.slice(file.shape.indexOf('BUTTON'));
     const mac = platform === 'mac';
-    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、' : ''}预览方式、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
+    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、' : ''}打开方式、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
       JSON.stringify(file.names) === JSON.stringify(FILE_ITEMS[platform]) && JSON.stringify(body) === JSON.stringify(FILE_SHAPE[platform]) && (platform !== 'ios' || file.heights.every(x => x >= 44))
       && file.left >= sl && file.right <= file.w - sr && file.top >= 0 && file.bottom <= file.h, JSON.stringify(file));
     const ways = await openWays();
-    check(`${platform} ${size} ${theme}：「预览方式」${ways.flyout ? '弹在旁边' : '切到下一层'}，里面是 Coda、资源管理器（勾着资源管理器）${platform === 'ios' ? '，项至少 44 点' : ''}，不出屏幕`,
+    check(`${platform} ${size} ${theme}：「打开方式」${ways.flyout ? '弹在旁边' : '切到下一层'}，里面是 Coda、资源管理器（勾着资源管理器）${platform === 'ios' ? '，项至少 44 点' : ''}，不出屏幕`,
       JSON.stringify(ways.names) === JSON.stringify([...(ways.flyout ? [] : ['返回']), 'Coda', '资源管理器']) && JSON.stringify(ways.checked) === '["资源管理器"]' && (platform !== 'ios' || (!ways.flyout && ways.heights.every(x => x >= 44)))
       && ways.left >= sl && ways.right <= ways.w - sr && ways.top >= 0 && ways.bottom <= ways.h, JSON.stringify(ways));
     await showRowMenu(platform, 'dangling');
@@ -715,11 +715,11 @@ try {
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   }
 
-  // Mac 窗口够宽、在行的靠右处右键：「预览方式」弹在根面板左边。
+  // Mac 窗口够宽、在行的靠右处右键：「打开方式」弹在根面板左边。
   await open('window', 'mac', 'light');
   await evaluate(`(() => { const row = [...document.querySelectorAll('.row.entry')].find(r => r.textContent.includes('notes.txt')), r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.right - 40, clientY: r.top + r.height / 2 })); })()`);
   const flown = await openWays(), rootLeft = await evaluate(`document.getElementById('menu').getBoundingClientRect().left`);
-  check('Mac 窗口：「预览方式」在根面板左边弹出，不出屏幕', flown.flyout && flown.right <= rootLeft && flown.left >= 0 && flown.top >= 0 && flown.bottom <= flown.h, JSON.stringify({ flown, rootLeft }));
+  check('Mac 窗口：「打开方式」在根面板左边弹出，不出屏幕', flown.flyout && flown.right <= rootLeft && flown.left >= 0 && flown.top >= 0 && flown.bottom <= flown.h, JSON.stringify({ flown, rootLeft }));
 
   // 打开得慢的提示：没有断点的长文件名折行，不撑破版面（图片默认交给 Coda；coda.open 换成一直不回来）。
   for (const [size, platform] of [['mac', 'mac'], ['portrait', 'ios']]) {
