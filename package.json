@@ -2,9 +2,9 @@
   "id": "resource-manager",
   "name": "@coda-console/resource-manager",
   "displayName": "资源管理器",
-  "description": "浏览会话目录，预览文本、图片、音视频与 3D 模型",
+  "description": "浏览会话目录，预览文本、网页、图片、音视频与 3D 模型",
   "icon": { "symbol": "folder.fill", "color": "blue" },
-  "version": "0.12.1",
+  "version": "0.13.0",
   "categories": ["工作流程"],
   "license": "MIT",
   "repository": {

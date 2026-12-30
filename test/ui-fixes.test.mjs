@@ -37,7 +37,7 @@ test('Mac 侧栏：文档类被切成页内后，「二进制文件，不预览�
   ctx.host.takeFiles = true;
   button.dispatch('click');
   await flush();
-  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf'], '和行菜单的同名项一样：把文件地址交给 coda.open');
+  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf'], '把文件地址交给 coda.open');
 });
 
 test('iPhone：不预览的提示里同样有「用 Coda 打开」', async t => {
