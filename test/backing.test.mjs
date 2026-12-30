@@ -14,15 +14,45 @@ test('垫底：没声明、空文件、声明里没有 dark 的是白的', () =>
 
 test('垫底：声明了 dark 也有 light 的跟着外观', () => {
   each([meta('light dark'), meta('dark light'), style(':root{color-scheme:light dark}'), style('html { margin: 0; color-scheme: light dark !important; }'),
-    '<html style="color-scheme: light dark">', "<HTML lang=zh STYLE='margin: 0; color-scheme: dark light'>",
-    `${meta('light')}${style('@media (min-width: 1px) { :root { color-scheme: dark } }')}`], 'auto');
+    '<html style="color-scheme: light dark">', "<HTML lang=zh STYLE='margin: 0; color-scheme: dark light'>"], 'auto');
 });
 
-test('垫底：只声明 dark 的一直是深的；源码里用了 prefers-color-scheme 就跟着外观', () => {
-  each([meta('dark'), meta('only dark'), style(':root { color-scheme: dark }'), style(':root { color-scheme: only dark; }'), '<html style="color-scheme:dark">'], 'dark');
-  each([style('@media (prefers-color-scheme: dark) { :root { color-scheme: dark } }'),
+test('垫底：只声明 dark 的一直是深的；别处出现的 prefers-color-scheme 不影响', () => {
+  each([meta('dark'), meta('only dark'), style(':root { color-scheme: dark }'), style(':root { color-scheme: only dark; }'), '<html style="color-scheme:dark">',
+    `${meta('light')}${style('@media (min-width: 1px) { :root { color-scheme: dark } }')}`,
     `${meta('dark')}<link rel="stylesheet" href="a.css" media="(prefers-color-scheme: light)">`,
-    `${meta('dark')}<script>matchMedia('(prefers-color-scheme: light)')</script>`], 'auto');
+    `${meta('dark')}<script>matchMedia('(prefers-color-scheme: light)')</script>`,
+    `${meta('dark')}<script>matchMedia('(prefers-color-scheme: dark)')</script>`], 'dark');
+  each([style('@media (prefers-color-scheme: dark) { :root { color-scheme: dark } }')], 'auto');
+});
+
+test('垫底：样式里写了就不看 meta，后写的为准，<html> 的 style 盖过 <style>', () => {
+  each([
+    `${meta('light dark')}${style(':root { color-scheme: light }')}`,
+    style(':root { color-scheme: dark } :root { color-scheme: light }'),
+    `<html style="color-scheme: light">${style(':root { color-scheme: dark }')}`,
+  ], 'white');
+  each([
+    style(':root { color-scheme: light } :root { color-scheme: dark }'),
+    `<html style="color-scheme: dark">${style(':root { color-scheme: light }')}`,
+  ], 'dark');
+});
+
+test('垫底：写在某一种外观下的只管那一种', () => {
+  const inDark = css => `@media screen and (prefers-color-scheme: dark) { ${css} }`;
+  each([
+    style(inDark(':root:not([data-theme="light"]) { color-scheme: dark }')),
+    style(inDark('html:not(:has(.a)):not(.b) { color-scheme: dark }')),
+    style(`:root { ${inDark('color-scheme: dark')} }`),
+    style(`:root { color-scheme: light } ${inDark(':root { color-scheme: dark }')}`),
+    style(':root { color-scheme: dark } @media (PREFERS-COLOR-SCHEME:LIGHT) { :root { color-scheme: light } }'),
+    '<style media="(prefers-color-scheme: dark)">:root { color-scheme: dark }</style>',
+    `${meta('dark')}${style(inDark(':root { color-scheme: light }'))}`,
+  ], 'auto');
+  // 离开 @media 以后的又是两种都管。
+  each([style(`${inDark('p { color: red }')} :root { color-scheme: dark }`)], 'dark');
+  // :not 前面隔着空格的是后代，:not 之外还带条件的照旧不算。
+  each([style(':root :not(.a) { color-scheme: dark }'), style(':root:not(.a).dark { color-scheme: dark }')], 'white');
 });
 
 test('垫底：prefers-color-scheme 是条件，不是声明', () => {
