@@ -565,7 +565,9 @@ try {
   // 图片。
   const shownImage = `document.querySelector('.zoom img')?.naturalWidth > 0`;
   // 图相对窗口（正文扣掉底部安全区）四边留着多少、能滚多远。
-  const picture = () => evaluate(`(() => {
+  // 先等两帧：滚动条刚没掉那一刻读到的还是按有滚动条的窗口排的，同一帧里 ResizeObserver 随后才重新排好。
+  const picture = () => evaluate(`(async () => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), img = document.querySelector('.zoom img'), r = img.getBoundingClientRect();
     const bottom = box.top + body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom), button = document.querySelector('.pinspect-slot button');
     return { left: r.left - box.left, top: r.top - box.top, right: box.left + body.clientWidth - r.right, bottom: bottom - r.bottom, width: r.width, height: r.height,

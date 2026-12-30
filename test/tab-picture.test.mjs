@@ -280,6 +280,46 @@ test('超过 64 MiB 的不读进内存，直接用地址；正好 64 MiB 还读'
   }
 });
 
+// 大小报成超过 64 MiB：不读进内存，直接用地址。
+function oversized() {
+  const server = fileServer('a.png', { 'a.png': 'PNG' });
+  const serve = server.fetch;
+  server.fetch = async (url, init = {}) => (init.method === 'HEAD' ? new Response(null, { headers: { 'content-length': String(65 * 1024 * 1024) } }) : serve(url, init));
+  return server;
+}
+
+test('超过 64 MiB 的图还没出来又点开：第一张立刻没有 src（不等 load、error），第二张照常显示', async t => {
+  const ui = await tab(t, { server: oversized() });
+  assert.equal(ui.images[0].getAttribute('src'), OWN);
+  await ui.reopen();
+  assert.equal(ui.images[0].getAttribute('src'), null);
+  assert.equal(ui.images[1].getAttribute('src'), OWN);
+  await ui.load();
+  assert.equal(ui.img(), ui.images[1]);
+  assert.equal(ui.width(), 536);
+});
+
+test('超过 64 MiB 的图还没出来、页面收掉：那张立刻没有 src', async t => {
+  const ui = await tab(t, { server: oversized() });
+  globalThis.window.emit({ type: 'pagehide' });
+  assert.equal(ui.images[0].getAttribute('src'), null);
+});
+
+test('图显示着时又点开：旧图一直带着 src，直到新图换上', async t => {
+  for (const [server, address] of [[undefined, 'blob:1'], [oversized(), OWN]]) {
+    const ui = await tab(t, { server });
+    await ui.load();
+    const old = ui.img();
+    await ui.reopen();
+    assert.equal(old.getAttribute('src'), address);
+    await ui.reopen(); // 上一张还没解好又点开
+    assert.equal(old.getAttribute('src'), address);
+    await ui.load();
+    assert.notEqual(ui.img(), old);
+    assert.equal(old.getAttribute('src'), null);
+  }
+});
+
 // 整份读取扣着，返回按先后放行的函数。
 function hold(server) {
   const serve = server.fetch, held = [], signals = [];
@@ -328,6 +368,7 @@ test('旧的那张图晚解出来也不摆上，它的 blob: 已经释放', asyn
   const ui = await tab(t);
   await ui.reopen();
   assert.deepEqual(ui.revoked, ['blob:1']);
+  assert.equal(ui.images[0].getAttribute('src'), null, '不等它解出来');
   await ui.load();
   const shown = ui.img();
   await ui.load(BIG, 'load', ui.images[0]);
@@ -347,6 +388,7 @@ test('页面收掉：停掉在途的读取，释放 blob:，图的 src 去掉', 
     if (loaded) await ui.load();
     globalThis.window.emit({ type: 'pagehide' });
     assert.deepEqual(ui.revoked, ['blob:1'], loaded ? '显示着' : '还在解');
+    assert.equal(ui.images[0].getAttribute('src'), null, loaded ? '显示着' : '还在解');
     if (!loaded) await ui.load(); // 作废的那张这时才解出来
     assert.equal(ui.images[0].getAttribute('src'), null, loaded ? '显示着' : '还在解');
   }

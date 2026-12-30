@@ -98,6 +98,8 @@ export function mountImage({ body, head, path }) {
       const loaded = await new Promise(resolve => {
         next.addEventListener('load', () => resolve(true));
         next.addEventListener('error', () => resolve(false));
+        // 作废了就别再下载。去掉 src 以后不会再来 load、error。
+        mine.signal.addEventListener('abort', () => { next.removeAttribute('src'); resolve(false); });
         next.src = pending ?? address;
       });
       if (loaded) await next.decode().catch(() => {}); // 只为换上时不闪
@@ -105,6 +107,7 @@ export function mountImage({ body, head, path }) {
         next.removeAttribute('src');
         return null;
       }
+      reading = null; // 要换上了，不再算在途：下次取消不能清掉正显示着的图
       // 没写尺寸的 SVG 有的浏览器报 0：按替换元素的默认大小。
       size = { width: next.naturalWidth || 300, height: next.naturalHeight || 150 };
       const ink = blob && !opaque ? inkClass(next) : null;
