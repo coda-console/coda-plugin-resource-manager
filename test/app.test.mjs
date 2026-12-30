@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadApp, visible } from './support/dom.mjs';
-import { flush, inPage } from './support/fake.mjs';
+import { flush } from './support/fake.mjs';
 
 const FILE = 'f.txt';
 // 每个根目录一份：只有一个文件，大小和 mtimeMs 可以故意取成一样。
@@ -18,12 +18,12 @@ async function open(t, { roots = {}, coda = {}, timers = true } = {}) {
     state: [],
   };
   // 默认 Mac：iPhone 上点文件不进预览，既有的预览用例都是 Mac 行为；iPhone 的用例显式传 platform: 'ios'。
-  const platform = { platform: 'mac', open: () => {}, close: () => {}, ...coda };
+  const platform = { platform: 'mac', close: () => {}, ...coda }; // 默认没有 coda.open：点文件在页内看
   const page = await loadApp(t, {
     postMessage: message => { sent.push(message); if (message.type === 'list' || message.type === 'read') queueMicrotask(() => answer(message)); },
     on: () => {},
     copy: () => {},
-    getState: () => inPage(),
+    getState: () => undefined,
     setState: value => host.state.push(value),
     ...platform,
   });

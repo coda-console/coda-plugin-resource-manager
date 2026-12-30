@@ -239,8 +239,8 @@ button.icon svg { display: block; }
 .pmode { flex: none; display: flex; gap: 2px; }
 .pmode button { padding: 2px 8px; border-radius: var(--coda-radius, 6px); }
 .pmode button[aria-pressed="true"] { background: var(--coda-selection, var(--hover)); font-weight: 600; }
-.pinspect-slot { flex: none; display: flex; align-items: center; }
-.pinspect-slot[hidden] { display: none; }
+.pinspect-slot, .pcoda { flex: none; display: flex; align-items: center; }
+.pinspect-slot[hidden], .pcoda[hidden] { display: none; }
 .pinspect { max-width: 112px; padding: 3px 6px; border-radius: var(--coda-radius, 6px); border: 1px solid var(--line); background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-foreground, #1d1d1f); font: inherit; font-size: .92em; }
 .pinspect[hidden] { display: none; }
 .pbody.model { display: flex; flex-direction: column; overflow: hidden; }

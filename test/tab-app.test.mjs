@@ -403,7 +403,7 @@ test('一条细栏：没有文件名、路径和复制路径；「查找」只�
   const binary = await tab(t, { name: 'a.log', files: { 'a.log': 'a\0b' } });
   assert.ok(!visible(binary.button('查找')));
   assert.match(binary.text(), /二进制文件，不预览。.*「⋯」里换成「内置预览」/);
-  assert.equal(binary.button('用 Coda 预览'), undefined);
+  assert.equal(binary.button('用 Coda 打开'), undefined);
 });
 
 test('文件不在了、读不出来：原地说明原因，能重试', async t => {

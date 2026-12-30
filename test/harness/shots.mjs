@@ -4,7 +4,6 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { inPage } from '../support/fake.mjs';
 const [serverUrl, outDir, chromeDir] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=9333', `--user-data-dir=${chromeDir}`, '--no-first-run', '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
@@ -18,7 +17,6 @@ ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && 
 const send = (method, params = {}) => new Promise(r => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
 const evaluate = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result.result.value;
 await send('Page.enable');
-await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('harness-state:files', ${JSON.stringify(JSON.stringify(inPage()))})` });
 const sizes = { portrait: [420, 790, '0,0,34,0'], landscape: [844, 390, '0,59,21,59'] };
 const report = [];
 async function shoot(name, path, [w, h, safe], theme, steps = '', platform = 'ios') {

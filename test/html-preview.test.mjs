@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createModes } from '../view/modes.mjs';
 import { mountPreview } from '../view/preview.mjs';
-import { OpenCategory, canOpenInCoda, openCategoryOf } from '../view/protocol.mjs';
+import { OpenCategory, openCategoryOf } from '../view/protocol.mjs';
 import { Element } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { open as openFilePage, start } from './support/filepage.mjs';
@@ -49,11 +49,6 @@ test('类别：html、htm、xhtml（不分大小写）归 html，默认页内「
   assert.deepEqual(modes.state(), { group: 'rich', mode: 'preview', available: true });
   assert.equal(modes.isRichPreview(), true);
   assert.deepEqual(modes.buttons().map(b => b.label), ['预览', '源码']);
-});
-
-test('canOpenInCoda：txt、RTF、HTML 为真；未知扩展名、mkv、avi 为假', () => {
-  for (const name of ['a.txt', 'a.rtf', 'a.html', 'a.htm', 'a.xhtml', 'a.pdf', 'README.md', 'a.png']) assert.equal(canOpenInCoda(name), true, name);
-  for (const name of ['a.xyz', 'noext', 'a.mkv', 'a.avi']) assert.equal(canOpenInCoda(name), false, name);
 });
 
 // ---- 预览挂载和元信息 ----
@@ -229,13 +224,10 @@ test('Mac 独立窗口：⌘F 打开查找条，留在 HTML 预览里，找得�
   assert.equal(pick(page, 'fcount').textContent, '1/2');
 });
 
-// 记过「页内」的 html 偏好（和现在的默认值一样）。
-const savedInlineHtml = { v: 1, seq: 1, hidden: false, sort: 'name', view: 'list', openWith: { html: 'inline' }, sessions: {} };
-
 test('Mac 侧栏：⌘F 打开查找条，留在 HTML 预览里', async t => {
   installHighlights(t);
   installParser(t);
-  const ctx = await startSearch(t, { listing: { '': ['a.html'] }, state: savedInlineHtml });
+  const ctx = await startSearch(t, { listing: { '': ['a.html'] } });
   Object.assign(ctx.host, { autoRead: true, files: { 'a.html': HTML_FILE } });
   const row = ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes('a.html'))[0];
   row.dispatch('click');
@@ -252,7 +244,7 @@ test('Mac 侧栏：⌘F 打开查找条，留在 HTML 预览里', async t => {
 test('iPhone：⋯ 菜单里的「查找」打开查找条，留在 HTML 预览里；模式切换在头部', async t => {
   installHighlights(t);
   installParser(t);
-  const ctx = await startPhone(t, { listing: { '': ['a.html'] }, state: savedInlineHtml });
+  const ctx = await startPhone(t, { listing: { '': ['a.html'] } });
   Object.assign(ctx.host, { autoRead: true, files: { 'a.html': HTML_FILE } });
   ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes('a.html'))[0].dispatch('click');
   await flush();

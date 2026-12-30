@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadApp, loadFileApp, visible } from './support/dom.mjs';
-import { flush, inPage } from './support/fake.mjs';
+import { flush, refusingFiles } from './support/fake.mjs';
 
 const PAGE = 3;
 const NAMES = Array.from({ length: 8 }, (_, i) => `f${i}.txt`); // 8 个文件，每页 3 条
@@ -19,18 +19,19 @@ async function open(t, { platform = 'ios', coda = {}, state } = {}) {
       const from = Number(request.cursor ?? 0), slice = NAMES.slice(from, from + PAGE);
       return page.post({ type: 'listed', ...base, entries: slice.map(name => ({ name, kind: 'file' })), nextCursor: from + PAGE < NAMES.length ? String(from + PAGE) : null });
     }
+    if (request.type === 'address') return page.post({ type: 'addressed', ...base, path: `/A/${request.path}` });
     const data = Buffer.from('正文');
     page.post({ type: 'chunk', ...base, data: data.toString('base64'), offset: 0, size: data.length, mtimeMs: 1, kind: 'text', eof: true });
   };
   page = await loadApp(t, {
     platform,
-    postMessage: message => { sent.push(message); if (message.type === 'list' || message.type === 'read') queueMicrotask(() => answer(message)); },
+    postMessage: message => { sent.push(message); if (message.type === 'list' || message.type === 'read' || message.type === 'address') queueMicrotask(() => answer(message)); },
     on: (name, fn) => { events[name] = fn; if (name === 'visibility') visibility.push(fn); },
     back: titles => calls.back.push(titles),
     copy: () => {},
-    getState: () => inPage(state),
+    getState: () => state,
     setState: value => saved.push(JSON.parse(JSON.stringify(value))),
-    open: args => { calls.open.push(args); return calls.result?.(); },
+    open: refusingFiles(args => { calls.open.push(args); return calls.result?.(); }),
     close: () => { calls.close++; },
     ...coda,
   });

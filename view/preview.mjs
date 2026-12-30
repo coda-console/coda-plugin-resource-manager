@@ -8,7 +8,7 @@ import { icon, iconFor } from './icons.mjs';
 import { languageOf } from './languages.mjs';
 import { renderMarkdown } from './markdown.mjs';
 import { createModes } from './modes.mjs';
-import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf } from './protocol.mjs';
+import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf, tooBigToGuess } from './protocol.mjs';
 import { clippedRichSelection, clippedSelection, linesOf } from './selection.mjs';
 import { mayBeText, offersTextView } from './model3d.mjs';
 import { pageSource } from './source.mjs';
@@ -91,7 +91,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
 // 下面几项只有标签页传：findButton 头部放「查找」（有可查找的文字时才露出来）；offerRetry「文件已不存在」、取不到模型文件和音视频出错时也给「重试」；swapChanged 刷新发现音视频、模型变了直接换上新的；unpreviewableHint 不能预览时多说的一句；
 // attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式（要重读的，读完再叫一次）。
-// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 预览」按钮；canOpenInCoda 缺省为假，不放按钮，动作同行菜单「打开方式」里选 Coda，由页面给。
+// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 打开」按钮，认不出的大文件内容是文字时头部也放一个；canOpenInCoda 缺省为假，不放按钮，动作由页面给。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
 export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, swapChanged = false, unpreviewableHint = null, attachMedia = null, onMode = () => {} }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
@@ -100,6 +100,8 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const action = (label, glyph, run) => h('button', { class: glyph ? 'icon' : 'link', 'aria-label': label, title: label, onclick: run }, glyph ? icon(glyph, 18) : label);
   const copyPath = () => path !== null && copy(path);
   const retryButton = h('button', { class: 'link', onclick: () => load(!changed), hidden: true }, '重试');
+  const codaButton = h('button', { class: 'link', onclick: () => openInCoda(path) }, '用 Coda 打开');
+  const codaSlot = h('span', { class: 'pcoda', hidden: true }); // 要用时才放进按钮
   const body = h('div', { class: 'pbody', tabindex: '-1' }); // 可聚焦：关查找条后焦点回正文
   const modes = createModes();
   let modeButtons = [];
@@ -112,7 +114,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const finder = findButton ? action('查找', 'search', openFind) : null;
   if (finder) finder.hidden = true;
   const extra = actions.map(({ label, icon: glyph, run }) => { const button = action(label, glyph, () => path !== null && run(path, button)); return button; });
-  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, ...(finder ? [finder] : []), retryButton,
+  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, ...(finder ? [finder] : []), codaSlot, retryButton,
     ...(copyInHead ? [action('复制路径', 'copy', copyPath)] : []), ...extra), find.el, body);
   find.done.addEventListener('click', () => { find.close(); body.focus(); });
   // 查找条的键盘：Esc 关（从查找条里关，焦点回正文；焦点在正文里，焦点留在正文）；⌘G、⇧⌘G 下一个、上一个。输入法组字中的按键不管，菜单消费掉的 Esc 不再处理。
@@ -130,7 +132,14 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     }
   });
   let textShown = false, pendingFind = null; // 现在显示的是不是文本（源码或富文本预览）；show() 换好的正文，等滚动位置设好再交给查找
-  const setTextShown = on => { textShown = on; if (finder) finder.hidden = !on; };
+  // size：显示着的文字是多大的文件；因为太大没交给 Coda 的，头部给出路。
+  const setTextShown = (on, size) => {
+    textShown = on;
+    if (finder) finder.hidden = !on;
+    const offer = on && tooBigToGuess(path, size) && canOpenInCoda(path);
+    codaSlot.replaceChildren(...(offer ? [codaButton] : []));
+    codaSlot.hidden = !offer;
+  };
   let markLine = null, code = null; // 要标出来的行号；现在显示的源码 { el, lines, mark, at }，mark 是盖在上面的那一层，at 是其中标出来的那一行
   const drawMark = () => {
     if (!code) return;
@@ -212,7 +221,8 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   };
   // retire 为假：show 的挂载，版本等挂载成功、提交时再加；其余调用（退场、换成别的画面）立即加。
   const revoke = (retire = true) => { if (retire) bodyVersion++; code = null; stopMedia(); viewer?.dispose(); viewer = null; inspectSlot.replaceChildren(); inspectSlot.hidden = true; if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null; };
-  const codaAction = () => (canOpenInCoda(path) ? { label: '用 Coda 预览', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
+  const codaAction = () => (canOpenInCoda(path) ? { label: '用 Coda 打开', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
+  const codaHint = size => (canOpenInCoda(path) && tooBigToGuess(path, size) ? 'Coda 要读完整个文件才知道能不能打开。' : unpreviewableHint);
   const notice = (title, detail, action, hint = null) => body.replaceChildren(h('div', { class: 'empty' },
     h('p', {}, title), detail ? h('p', { class: 'secondary' }, detail) : null, hint ? h('p', { class: 'secondary' }, hint) : null,
     action ? h('button', { class: 'link', onclick: action.run }, action.label) : null));
@@ -228,7 +238,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     const commit = (note, pending = null, gutter = null, hover = '') => {
       bodyVersion++;
       lastResult = result;
-      setTextShown(isText);
+      setTextShown(isText, result.size);
       pendingFind = pending;
       gutterEl = gutter;
       if (!isText) find.close(); // 图片、二进制不能查找；源码和富文本预览都能
@@ -292,7 +302,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     } else {
       const big = result.kind === ContentKind.IMAGE ? `图片超过 ${formatSize(IMAGE_LIMIT)}，不预览。` : '二进制文件，不预览。';
       revoke(false);
-      notice(big, [formatSize(result.size), modified(result.mtimeMs)].filter(Boolean).join('，'), codaAction(), unpreviewableHint);
+      notice(big, [formatSize(result.size), modified(result.mtimeMs)].filter(Boolean).join('，'), codaAction(), codaHint(result.size));
       commit('');
     }
   }
@@ -343,7 +353,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const setMetaText = (text, title) => { metaText = text; metaTitle = title; paintMeta(); }; // 只换文字（时长到了），不清更新失败和文件已变化的提示
   const unplayable = (size, mtimeMs, title, action = codaAction()) => {
     stopMedia();
-    notice(title, [formatSize(size), modified(mtimeMs)].filter(Boolean).join('，'), action, unpreviewableHint);
+    notice(title, [formatSize(size), modified(mtimeMs)].filter(Boolean).join('，'), action, codaHint(size));
   };
 
   // 图片和音视频：地址由来源给，元素自己按需取，不经分块读取（第 20 节）。
