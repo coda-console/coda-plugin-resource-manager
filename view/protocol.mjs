@@ -101,7 +101,7 @@ const NO_PREVIEW = new Set(['mkv', 'avi']);
 export const TAB_VIEWERS = Object.freeze(Object.fromEntries([
   ['tab-markdown', 'md markdown mdx html htm xhtml'],
   ['tab-media', 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm'],
-  ['tab-model', 'glb gltf stl obj ply 3mf'],
+  ['tab-model', 'glb gltf stl obj ply 3mf png jpg jpeg gif webp svg avif heic heif bmp tif tiff'],
   ['tab-text-1', 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx'],
   ['tab-text-2', 'ts tsx mts cts py pyw pyi go rs swift java kt kts c h cc cpp cxx hpp hh'],
   ['tab-text-3', 'm mm cs php rb erb lua r pl pm dart scala vue sh bash zsh fish mk dockerfile diff'],

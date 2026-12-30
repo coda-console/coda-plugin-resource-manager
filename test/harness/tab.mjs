@@ -2,6 +2,7 @@
 // 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
 // 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
 // 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住。
+// 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
 // 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
 // 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
 import assert from 'node:assert/strict';
@@ -35,8 +36,8 @@ const within = (promise, ms, what) => { let timer; return Promise.race([promise,
 
 // ---- 文件 ----
 
-// 纯色带条纹的 PNG，够高，好让图片下面的位置在它加载前后不一样。
-function png(width, height) {
+// pixel(x, y) 回 3 个（RGB）或 4 个（RGBA）分量。
+function encodePng(width, height, channels, pixel) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
     out.writeUInt32BE(data.length, 0);
@@ -47,11 +48,26 @@ function png(width, height) {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0);
   head.writeUInt32BE(height, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  const rows = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set(y % 40 < 20 ? [90, 140, 220] : [240, 180, 80], y * (width * 3 + 1) + 1 + x * 3);
+  head.set([8, channels === 4 ? 6 : 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * channels + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set(pixel(x, y), y * (width * channels + 1) + 1 + x * channels);
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
+
+// 纯色带条纹的 PNG，够高，好让图片下面的位置在它加载前后不一样。
+const png = (width, height) => encodePng(width, height, 3, (_x, y) => (y % 40 < 20 ? [90, 140, 220] : [240, 180, 80]));
+// 像照片的不透明图：天、山、地，带格线，放大后看得出滚到了哪。
+const photo = (width, height) => encodePng(width, height, 3, (x, y) => {
+  if (x % 100 < 3 || y % 100 < 3) return [255, 255, 255];
+  const hill = height * (0.55 + 0.15 * Math.sin(x / width * 9));
+  return y > hill ? [60, 110 + (x % 200) / 4, 70] : [90 + y / height * 140, 150 + y / height * 80, 230];
+});
+// 透明底上的一个圆环加一横。
+const glyph = color => encodePng(256, 256, 4, (x, y) => {
+  const d = Math.hypot(x - 128, y - 128);
+  return (d > 80 && d < 112) || (Math.abs(y - 128) < 14 && Math.abs(x - 128) < 80) ? [...color, 255] : [0, 0, 0, 0];
+});
+const svg = (body, attributes = 'viewBox="0 0 24 24"') => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${body}</svg>`);
 
 const CUBE = [
   'mtllib ../mat/cube.mtl', 'usemtl red',
@@ -111,6 +127,13 @@ const files = {
   'web/pic.png': png(320, 200),
   'web/plain.html': Buffer.from('<!doctype html>\n<meta charset="utf-8">\n<h1>没写底色的网页</h1>\n<p>一段黑色的文字。</p>\n<script>addEventListener("load", () => parent.postMessage({ ran: true }, "*"))</script>\n'),
   'web/old.xhtml': Buffer.from('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>旧页</title></head><body><h1>旧页</h1></body></html>\n'),
+  'pic/photo.png': photo(1600, 1200),
+  'pic/long.png': photo(400, 3000),
+  'pic/icon.png': glyph([0, 0, 0]),
+  'pic/white.png': glyph([255, 255, 255]),
+  'pic/logo.svg': svg('<circle cx="12" cy="12" r="10" fill="#e8663c"/><path d="M7 12h10M12 7v10" stroke="#fff" stroke-width="2"/>'),
+  'pic/html.svg': svg('<foreignObject width="24" height="24"><p xmlns="http://www.w3.org/1999/xhtml" style="margin:0;font-size:6px">框里的字</p></foreignObject>'),
+  'pic/broken.png': Buffer.from('不是图片'),
 };
 
 // ---- 页面里的 window.coda ----
@@ -521,6 +544,162 @@ try {
   await clean('3D');
   check('3D：模型和隔壁目录的 .mtl 都读到，重新加载后照画');
 
+  // 图片。
+  const shownImage = `document.querySelector('.zoom img')?.naturalWidth > 0`;
+  // 图相对窗口（正文扣掉底部安全区）四边留着多少、能滚多远。
+  const picture = () => evaluate(`(() => {
+    const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), img = document.querySelector('.zoom img'), r = img.getBoundingClientRect();
+    const bottom = box.top + body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom), button = document.querySelector('.pinspect-slot');
+    return { left: r.left - box.left, top: r.top - box.top, right: box.left + body.clientWidth - r.right, bottom: bottom - r.bottom, width: r.width, height: r.height,
+      x: r.left, y: r.top, scrollX: body.scrollWidth - body.clientWidth, scrollY: body.scrollHeight - body.clientHeight, button: button.hidden ? null : button.textContent };
+  })()`);
+  const close = (actual, expected, what) => assert.ok(Math.abs(actual - expected) <= 1, `${what}：${actual} ≠ ${expected}`);
+  const whole = (at, what) => {
+    assert.ok(at.scrollX === 0 && at.scrollY === 0 && Math.min(at.left, at.top, at.right, at.bottom) >= 11.5, `${what}：整张在窗口里、四边至少 12 ${JSON.stringify(at)}`);
+    close(Math.min(at.left, at.top), 12, `${what}：顶住的那一边正好 12`);
+  };
+  // 图里相对位置 (fx, fy) 现在在窗口的哪里。
+  const spot = (at, fx, fy) => ({ x: at.x + fx * at.width, y: at.y + fy * at.height });
+  const stayed = (before, after, point, what) => {
+    const now = spot(after, (point.x - before.x) / before.width, (point.y - before.y) / before.height);
+    close(now.x, point.x, `${what}：横向没动`);
+    close(now.y, point.y, `${what}：纵向没动`);
+  };
+  const doubleClick = async ({ x, y }) => {
+    for (let n = 0; n < 2; n++) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  const pinch = ({ x, y }, ...scales) => evaluate(`(() => {
+    const send = (type, scale) => document.querySelector('.zoom').dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: ${x}, clientY: ${y} }));
+    send('gesturestart', 1);
+    for (const scale of ${JSON.stringify(scales)}) send('gesturechange', scale);
+    send('gestureend', ${scales.at(-1)});
+  })()`);
+  for (const platform of ['mac', 'ios']) {
+    await open('pic/photo.png', shownImage, { platform });
+    if (platform === 'ios') await evaluate(`document.documentElement.style.setProperty('--safe-bottom', '34px')`);
+    await wait(100);
+    const fit = await picture();
+    whole(fit, `${platform} 照片`);
+    assert.equal(fit.button, '实际大小');
+    assert.match(await evaluate(metaText), /^1600 × 1200 · /);
+    const point = spot(fit, 0.4, 0.5); // iPhone 上放到两倍时高度刚好和窗口一样，纵向只能居中；纵向偏离中线的由下面的捏合看
+    await doubleClick(point);
+    const doubled = await picture();
+    assert.ok(doubled.width > fit.width * 1.9 && doubled.button === '适应窗口', JSON.stringify(doubled));
+    stayed(fit, doubled, point, '双击');
+    const other = spot(doubled, 0.45, 0.6);
+    await pinch(other, 1.2, 1.7);
+    const pinched = await picture();
+    close(pinched.width, doubled.width * 1.7, '捏合 1.7 倍');
+    stayed(doubled, pinched, other, '捏合');
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      await evaluate(`document.querySelector('.pbody').scrollTo(${x} * 1e6, ${y} * 1e6)`);
+      const corner = await picture();
+      close(x ? corner.right : corner.left, 12, `角 ${x},${y} 横向`);
+      close(y ? corner.bottom : corner.top, 12, `角 ${x},${y} 纵向`);
+    }
+    await doubleClick({ x: 150, y: 300 });
+    whole(await picture(), `${platform} 再双击回到适应`);
+    assert.equal((await picture()).button, '实际大小');
+    await evaluate(`document.querySelector('.pinspect-slot button').click()`);
+    close((await picture()).width, 1600, '实际大小');
+    await evaluate(`document.querySelector('.pinspect-slot button').click()`);
+    whole(await picture(), '适应窗口');
+    check(`图片（${platform}）：整张适应、双击和捏合那一点不动、四角到得了、按钮`, { fit: [fit.width, fit.height] });
+
+    await send('Emulation.setDeviceMetricsOverride', { width: SIZES[platform][0] - 80, height: SIZES[platform][1] - 200, deviceScaleFactor: 2, mobile: platform === 'ios' });
+    await until(`document.querySelector('.zoom img').getBoundingClientRect().width < ${fit.width}`, '窗口变小后重新适应');
+    await wait(100);
+    whole(await picture(), '窗口变了');
+    check(`图片（${platform}）：窗口大小变了重新适应`);
+    await doubleClick(spot(await picture(), 0.5, 0.5));
+    await reload(shownImage);
+    await wait(100);
+    whole(await picture(), '切走再回来');
+    check(`图片（${platform}）：切走再回来从适应窗口开始`);
+  }
+  await clean('图片');
+
+  // 滚动条占位置的 Mac（接了鼠标，或系统设成始终显示）：换新时量到的窗口不能少掉一条滚动条。
+  await open('pic/photo.png', shownImage);
+  await evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pbody::-webkit-scrollbar { width: 15px; height: 15px }' }))`);
+  // 换上那一刻写的宽度就要对：事后靠尺寸监听纠正，各家浏览器不一定都做。
+  await evaluate(`new MutationObserver(() => { window.__sized = document.querySelector('.zoom img').style.width; }).observe(document.querySelector('.zoom'), { childList: true });
+    document.querySelector('.zoom img').dataset.old = 1; window.__context()`);
+  await until(`document.querySelector('.zoom img:not([data-old])')?.naturalWidth > 0`, '换上新的');
+  await wait(100);
+  assert.equal(await evaluate('window.__sized'), '536px', '量窗口时没有被新图撑出的滚动条占掉');
+  whole(await picture(), '滚动条占位置时换新');
+  const taken = await evaluate(`(() => {
+    document.querySelector('.pinspect-slot button').click();
+    const body = document.querySelector('.pbody'), width = body.offsetWidth - body.clientWidth;
+    document.querySelector('.pinspect-slot button').click();
+    return width;
+  })()`);
+  check('滚动条占位置时，适应窗口还是正好', { scrollbar: taken });
+
+  // 换新：扣住整份读取时旧图还在，逐帧看没有空白、尺寸只变一次。
+  files['pic/swap.png'] = files['pic/photo.png'];
+  await open('pic/swap.png', shownImage);
+  const before = await picture();
+  await evaluate(`window.__frames = []; (function frame() {
+    const img = document.querySelector('.zoom img');
+    window.__frames.push(img?.complete && img.naturalWidth > 0 ? Math.round(img.getBoundingClientRect().width) : 0);
+    if (window.__frames.length < 600 && !window.__stop) requestAnimationFrame(frame);
+  })()`);
+  files['pic/swap.png'] = files['pic/long.png'];
+  late = [];
+  await evaluate('window.__context()');
+  await until(`/读取中/.test(${metaText})`, '开始重读');
+  await wait(200);
+  assert.equal((await picture()).width, before.width, '没读到以前旧图原样');
+  late.splice(0).forEach(go => go());
+  late = null;
+  await until(`/400 × 3000/.test(${metaText})`, '换上新的');
+  await wait(100);
+  const frames = await evaluate('window.__stop = true, window.__frames');
+  const after = await picture();
+  whole(after, '换新以后');
+  assert.ok(frames.every(width => width > 0), `没有空白的一帧 ${JSON.stringify(frames)}`);
+  assert.deepEqual([...new Set(frames)], [before.width, after.width].map(Math.round), '尺寸只变一次');
+  check('图片换新：旧图留到新图解好，没有空白的一帧', { frames: frames.length });
+  await clean('图片换新');
+
+  // 长图：双击放到正好够宽，竖着往下滚。
+  await open('pic/long.png', shownImage, { platform: 'ios' });
+  await doubleClick(spot(await picture(), 0.5, 0.1));
+  const wide = await picture();
+  assert.ok(wide.scrollX === 0 && wide.scrollY > 0, JSON.stringify(wide));
+  close(wide.left, 12, '长图正好够宽');
+  check('长图：双击放到正好够宽');
+
+  // 垫底：黑图标只在深色下垫浅灰，白图标只在浅色下垫深灰，照片不垫。
+  const mat = `getComputedStyle(document.querySelector('.zoom img')).backgroundColor`, NONE = 'rgba(0, 0, 0, 0)';
+  for (const [name, dark, light] of [['icon', 'rgb(240, 240, 240)', NONE], ['white', NONE, 'rgb(41, 41, 41)'], ['photo', NONE, NONE]]) {
+    for (const [theme, expected] of [['dark', dark], ['light', light]]) {
+      await open(`pic/${name}.png`, shownImage, { theme });
+      assert.equal(await evaluate(mat), expected, `${name} ${theme}`);
+    }
+  }
+  await open('pic/icon.png', shownImage, { theme: 'light' });
+  await evaluate(`document.documentElement.classList.replace('coda-light', 'coda-dark')`);
+  assert.equal(await evaluate(mat), 'rgb(240, 240, 240)', '外观变了跟着换');
+  assert.equal((await picture()).width, 256, '比窗口小的按原大小');
+  check('透明图垫底：按外观和图上的颜色');
+
+  // SVG：撑满；带 foreignObject 的照样显示；坏图说显示不出来。
+  await open('pic/logo.svg', shownImage);
+  const logo = await picture();
+  whole(logo, 'SVG 撑满');
+  assert.equal(logo.button, null);
+  assert.match(await evaluate(metaText), /^\d+ B$/);
+  await open('pic/html.svg', shownImage);
+  whole(await picture(), '带 foreignObject 的 SVG');
+  await clean('SVG');
+  await open('pic/broken.png', `/这张图片显示不出来/.test(document.body.innerText)`);
+  assert.equal(await evaluate(`[...document.querySelectorAll('.empty button')].map(b => b.textContent).join()`), '重试');
+  check('SVG 撑满、foreignObject 照样显示、坏图说显示不出来');
+
   // 截图。
   const shots = await mkdtemp(path.join(tmpdir(), 'rm-tab-shots-'));
   const cards = [
@@ -529,6 +708,10 @@ try {
     ['html', 'page.html', `document.querySelector('.md h1')`],
     ['video', 'clip.webm', `${video}?.readyState >= 2`],
     ['3d', 'model/cube.obj', `${drawn} && document.querySelector('.mstatus').hidden`],
+    ['photo', 'pic/photo.png', shownImage],
+    ['long', 'pic/long.png', shownImage],
+    ['icon', 'pic/icon.png', shownImage],
+    ['svg', 'pic/logo.svg', shownImage],
   ];
   for (const platform of ['mac', 'ios']) for (const theme of ['light', 'dark']) for (const [card, name, ready, line] of cards) {
     await open(name, ready, { platform, theme, line });

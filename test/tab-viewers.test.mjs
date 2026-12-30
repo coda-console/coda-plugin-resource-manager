@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { activate } from '../main.mjs';
-import { TAB_VIEWERS, isKnown } from '../view/protocol.mjs';
+import { TAB_VIEWERS, isKnown, mediaOf } from '../view/protocol.mjs';
 import { fakeCoda, flush } from './support/fake.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -12,7 +12,7 @@ const manifest = JSON.parse(await readFile(new URL('../package.json', import.met
 const PINNED = {
   'tab-markdown': ['md', 'markdown', 'mdx', 'html', 'htm', 'xhtml'],
   'tab-media': ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'aiff', 'aif', 'caf', 'mp4', 'm4v', 'mov', 'webm'],
-  'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf'],
+  'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'heic', 'heif', 'bmp', 'tif', 'tiff'],
   'tab-text-1': ['txt', 'text', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml', 'plist', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx'],
   'tab-text-2': ['ts', 'tsx', 'mts', 'cts', 'py', 'pyw', 'pyi', 'go', 'rs', 'swift', 'java', 'kt', 'kts', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh'],
   'tab-text-3': ['m', 'mm', 'cs', 'php', 'rb', 'erb', 'lua', 'r', 'pl', 'pm', 'dart', 'scala', 'vue', 'sh', 'bash', 'zsh', 'fish', 'mk', 'dockerfile', 'diff'],
@@ -29,6 +29,12 @@ test('后缀到视图的对照和写死的一致；一个后缀只在一个视�
 
 test('表里的后缀都认得', () => {
   for (const extension of Object.values(TAB_VIEWERS).flat()) assert.ok(isKnown(`a.${extension}`), extension);
+});
+
+test('登记了的图片后缀，mediaOf 都认作图片', () => {
+  const images = 'png jpg jpeg gif webp svg avif heic heif bmp tif tiff'.split(' ');
+  assert.deepEqual(Object.values(TAB_VIEWERS).flat().filter(extension => mediaOf(`a.${extension}`)?.kind === 'image'), images);
+  for (const extension of images) assert.equal(mediaOf(`a.${extension.toUpperCase()}`)?.kind, 'image', extension);
 });
 
 test('清单里的视图、查看器和那张表一致，engines.coda 够登记查看器', () => {

@@ -3,6 +3,7 @@
 // 一个来源：
 //   read(path, offset) → Promise<块>，mtimeMs 为 null 表示不知道修改时间。
 //   media(path) → Promise<{ size, mtimeMs, files, … }>，files 为 null 表示给不出地址，整个回答原样交给 3D 查看器。没有这项能力时 media 是 null。
+//   blob(path, signal) → Promise<Blob>，整份读进内存；只有标签页那一种有（图片用）。
 //   files：能当场给地址的来源才有；没有的，富文本正文挂上、确实有本地图片时才经 media 取。
 //   resolve(path, relative, fragment) → 写在 path 这个文件里的相对目标，不认返回 null。relative 已经解码，可能带 ..；
 //     fragment 是链接里 # 后面的部分，只有链接给。返回值交给 files 和 openRelative，要保留文件名结尾（按它认图片）。

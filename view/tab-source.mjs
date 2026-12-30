@@ -40,6 +40,11 @@ export function tabSource({ name, url }) {
       bytes = bytes.subarray(0, Math.max(0, end - offset));
       return { data: base64(bytes), offset, size, mtimeMs: null, kind, eof: bytes.length === 0 || offset + bytes.length >= end };
     },
+    // 整份读成 Blob（图片）。不用缓存：同一个地址，文件改了要拿到新的。
+    async blob(path, signal) {
+      const res = await get(files.url(path), { signal, cache: 'no-store' });
+      return res.blob().catch(unreachable);
+    },
     async media(path) {
       const res = await get(files.url(path), { method: 'HEAD' });
       return { size: Number(res.headers.get('content-length')), mtimeMs: null, files };

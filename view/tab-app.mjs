@@ -2,6 +2,7 @@
 // 切走标签时整个页面被收掉，回来重新加载，看到哪全靠 coda.getState 里的那份记录。
 import { mountHint } from './hint.mjs';
 import { mountPreview } from './preview.mjs';
+import { mountImage } from './picture.mjs';
 import { OpenCategory, openCategoryOf } from './protocol.mjs';
 import { attachBuffered } from './tab-media.mjs';
 import { tabSource } from './tab-source.mjs';
@@ -47,6 +48,7 @@ const preview = mountPreview($('preview'), {
   swapChanged: true,
   unpreviewableHint: '可以在右上角「⋯」里换成「内置预览」。',
   attachMedia: coda.platform === 'mac' ? attachBuffered : null,
+  mountImage,
   onMode: () => queueSave(),
   // coda.embed 只认 .html、.htm；地址原样交过去。
   embed: typeof coda.embed === 'function' && /\.html?$/i.test(file.name) ? () => coda.embed(file.url) : null,

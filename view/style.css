@@ -267,6 +267,13 @@ iframe.web { display: block; width: 100%; height: 100%; border: 0; background: C
 .mbar[hidden], .mclip[hidden] { display: none; }
 .image { display: grid; place-items: start center; padding: 12px; }
 .image img { max-width: 100%; height: auto; border-radius: var(--coda-radius, 6px); background: var(--coda-secondary-background, transparent); }
+/* 标签里的图片（view/picture.mjs）：尺寸由脚本给，滚动归 .pbody。四周的 12 点和 view/zoom.mjs 的 MARGIN 一致；
+   图比窗口小时居中，比窗口大时四边都滚得到（place-items: center 会把左边和上边切掉）。 */
+.zoom { display: flex; width: max-content; min-width: 100%; height: max-content; min-height: 100%; padding: 12px; }
+.zoom img { flex: none; margin: auto; }
+/* 透明图垫底（view/ink.mjs）：只在图和这种外观的底色太接近时垫。 */
+:root.coda-dark .zoom img.ink-dark { background: rgb(94% 94% 94%); }
+:root:not(.coda-dark) .zoom img.ink-light { background: rgb(16% 16% 16%); }
 
 #notice:focus, #preview:focus { outline: none; }
 /* 键盘焦点：选中的高亮已经表示位置，点击时不画外框；只在键盘操作（:focus-visible）时给容器内边一圈细线。 */
