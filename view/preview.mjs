@@ -1,4 +1,5 @@
 // 文件预览：只接收路径和内容的来源（view/source.mjs），不依赖树的状态。readFile 是纯逻辑；mountPreview 才碰 DOM。
+import { backingOf } from './backing.mjs';
 import { h } from './dom.mjs';
 import { createFind } from './find.mjs';
 import { formatDuration, formatSize } from './format.mjs';
@@ -94,7 +95,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式（要重读的，读完再叫一次）。
 // mountImage({ body, head, path }) → { load, cancel, dispose }：图片由它读和画（view/picture.mjs，docs/design/phase-6.md 第 6 节），读用 source.blob(path, signal)；每次重读，不按大小判断没变。
 // canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 打开」按钮，认不出的大文件内容是文字时头部也放一个；canOpenInCoda 缺省为假，不放按钮，动作由页面给。
-// embed() → Promise<{ url }>：标签页里能把这个 HTML 照网页原样显示时给（docs/design/phase-6.md 第 5 节）：头部是「网页／阅读／源码」，「网页」不读正文，只问一次大小再把换回的地址放进框里。
+// embed() → Promise<{ url }>：标签页里能把这个 HTML 照网页原样显示时给（docs/design/phase-6.md 第 5 节）：头部是「网页／阅读／源码」，「网页」只读开头一段（问到整份的大小，按声明的深浅垫底），再把换回的地址放进框里。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
 export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, swapChanged = false, unpreviewableHint = null, attachMedia = null, mountImage = null, onMode = () => {}, embed = null }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
@@ -450,10 +451,10 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     return true;
   }
 
-  // 「网页」：先问一次文件在不在、多大，再要地址放进框里。没有正文，位置和查找都没有。
+  // 「网页」：先读开头一段（文件在不在、多大、声明的深浅），再要地址放进框里。没有正文，位置和查找都没有。
   async function loadWeb(silent, mark) {
     setTextShown(false); find.close(); pendingFind = null;
-    const { size, mtimeMs } = await source.media(path);
+    const { data, size, mtimeMs } = await source.read(path, 0);
     if (!mark()) return;
     let url;
     try { ({ url } = await embed()); } catch {
@@ -468,7 +469,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     revoke();
     shown = { size, mtimeMs };
     setMeta('读取中…');
-    const frame = h('iframe', { class: 'web', title: path });
+    const frame = h('iframe', { class: `web ${backingOf(atob(data))}`, title: path }); // 声明都是 ASCII，按字节看就行
     // load 只当「出来了」用（可能来不止一次）；它只改平时的文字，不动「更新失败」。
     const version = bodyVersion;
     frame.addEventListener('load', () => {

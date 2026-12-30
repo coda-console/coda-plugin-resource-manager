@@ -713,7 +713,7 @@ function withWeb(ui, embed) {
   });
 }
 
-test('网页：默认「网页」，文件地址原样交给 coda.embed、换回的地址进框；只问大小不读正文；加载出来前写「读取中…」', async t => {
+test('网页：默认「网页」，文件地址原样交给 coda.embed、换回的地址进框；只读开头一段；加载出来前写「读取中…」', async t => {
   const ui = await web(t, { platform: 'mac' });
   assert.deepEqual(ui.pressed(), ['网页']);
   assert.ok(ui.button('阅读') && ui.button('源码') && !ui.button('预览'));
@@ -721,7 +721,7 @@ test('网页：默认「网页」，文件地址原样交给 coda.embed、换回
   assert.equal(ui.frame().getAttribute('src'), 'coda-web://page/1');
   assert.ok(['sandbox', 'allow'].every(name => ui.frame().getAttribute(name) === null));
   assert.ok(ui.body().classList.contains('web'));
-  assert.deepEqual(ui.server.requests.map(request => request.method), ['HEAD']);
+  assert.deepEqual(ui.server.requests.map(request => [request.method, request.range]), [['GET', 'bytes=0-262143']]);
   assert.equal(ui.meta(), '读取中…');
   ui.frame().dispatch('load');
   ui.frame().dispatch('load'); // 可能不止一次
@@ -731,6 +731,34 @@ test('网页：默认「网页」，文件地址原样交给 coda.embed、换回
   assert.equal((await ui.save()).mode, 'web');
 });
 
+const scheme = content => `<meta name="color-scheme" content="${content}">\n`;
+const backing = ui => ['white', 'auto', 'dark'].filter(name => ui.frame().classList.contains(name));
+
+test('网页：按源码里声明的深浅垫底，又打开一次重新判断；每次只发一个请求', async t => {
+  for (const [head, expected] of [['', 'white'], [scheme('light dark'), 'auto'], [scheme('dark'), 'dark']]) {
+    const ui = await web(t, { content: head + PAGE });
+    assert.deepEqual(backing(ui), [expected], head);
+    assert.ok(ui.frame().classList.contains('web'));
+  }
+  const ui = await web(t);
+  for (const [head, expected] of [[scheme('dark'), 'dark'], [scheme('light dark'), 'auto'], ['', 'white']]) {
+    const before = ui.server.requests.length;
+    ui.server.files['a.html'] = head + PAGE;
+    await ui.context();
+    assert.deepEqual(backing(ui), [expected], head);
+    assert.equal(ui.server.requests.length, before + 1);
+  }
+});
+
+test('网页：超过 256 KiB 的只看开头一段，细栏仍写整份的大小', async t => {
+  const content = scheme('dark') + ' '.repeat(300 * 1024) + '<style>:root { color-scheme: light }</style>';
+  const ui = await web(t, { content });
+  assert.deepEqual(backing(ui), ['dark']);
+  assert.equal(ui.server.requests.length, 1);
+  ui.frame().dispatch('load');
+  assert.equal(ui.meta(), '300 KiB');
+});
+
 test('网页：三种看法来回切，各自记住；从「网页」过来读一次，「阅读」「源码」之间不重读', async t => {
   const ui = await web(t, { platform: 'mac' });
   await ui.choose('阅读');
@@ -738,7 +766,7 @@ test('网页：三种看法来回切，各自记住；从「网页」过来读�
   assert.ok(!ui.body().classList.contains('web'));
   assert.match(ui.all('P')[0].textContent, /one/);
   const read = ui.reads();
-  assert.equal(read, 1);
+  assert.equal(read, 2); // 「网页」读开头一段一次，换到「阅读」读正文一次
   await ui.choose('源码');
   await ui.choose('阅读');
   await ui.choose('源码');

@@ -244,9 +244,12 @@ button.icon svg { display: block; }
 .pinspect { max-width: 112px; padding: 3px 6px; border-radius: var(--coda-radius, 6px); border: 1px solid var(--line); background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-foreground, #1d1d1f); font: inherit; font-size: .92em; }
 .pinspect[hidden] { display: none; }
 .pbody.model { display: flex; flex-direction: column; overflow: hidden; }
-/* 照原样显示的网页：框占满正文，滚动归框里。Canvas：网页自己没写底色时，浅色外观下是白的。 */
+/* 照原样显示的网页：框占满正文，滚动归框里。网页自己没写底色时露出框的底色，按它声明的深浅垫（view/backing.mjs）。 */
 .pbody.web { overflow: hidden; }
-iframe.web { display: block; width: 100%; height: 100%; border: 0; background: Canvas; }
+iframe.web { display: block; width: 100%; height: 100%; border: 0; }
+iframe.web.white { background: #fff; }
+iframe.web.auto { background: Canvas; }
+iframe.web.dark { background: #1e1e1e; }
 .mview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .mstage { position: relative; flex: 1 1 auto; min-height: 160px; overflow: hidden; background: var(--coda-secondary-background, rgba(127,127,127,.08)); }
 .mcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

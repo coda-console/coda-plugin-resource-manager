@@ -1,7 +1,7 @@
 // 开发用：真实 Chrome（不是 WKWebView）验收 Coda 标签里那一页（view/tab.html，设计 docs/design/phase-5.md 第 3、4、7 节）。
 // 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
 // 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
-// 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住。
+// 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住、没写底色的按声明垫底。
 // 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
 // 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
 // 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
@@ -126,6 +126,9 @@ const files = {
   });`),
   'web/pic.png': png(320, 200),
   'web/plain.html': Buffer.from('<!doctype html>\n<meta charset="utf-8">\n<h1>没写底色的网页</h1>\n<p>一段黑色的文字。</p>\n<script>addEventListener("load", () => parent.postMessage({ ran: true }, "*"))</script>\n'),
+  // 另两张没写底色的：声明支持深浅两种、只声明深色。
+  'web/both.html': Buffer.from('<!doctype html>\n<meta charset="utf-8">\n<meta name="color-scheme" content="light dark">\n<h1>深浅都行的网页</h1>\n<script>addEventListener("load", () => parent.postMessage({ ran: true }, "*"))</script>\n'),
+  'web/dark.html': Buffer.from('<!doctype html>\n<meta charset="utf-8">\n<meta name="color-scheme" content="dark">\n<h1>只有深色的网页</h1>\n<script>addEventListener("load", () => parent.postMessage({ ran: true }, "*"))</script>\n'),
   'web/old.xhtml': Buffer.from('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>旧页</title></head><body><h1>旧页</h1></body></html>\n'),
   'pic/photo.png': photo(1600, 1200),
   'pic/long.png': photo(400, 3000),
@@ -449,7 +452,7 @@ try {
     const { origin, ...report } = (await evaluate(`window.__web`))[0];
     assert.notEqual(origin, await evaluate('location.origin'), '框里是另一个来源');
     assert.deepEqual(report, { ran: true, color: 'rgb(10, 108, 255)', image: 320 }, '脚本跑了，旁边的样式和图片到了');
-    assert.deepEqual(requests.filter(r => r.file === 'web/site.html').map(r => r.method), ['HEAD'], '「网页」不读正文');
+    assert.deepEqual(requests.filter(r => r.file === 'web/site.html').map(r => [r.method, r.range]), [['GET', 'bytes=0-262143']], '「网页」只读开头一段');
     await until(`/ B$/.test(${metaText})`, '细栏换成大小');
     assert.equal(await evaluate(`document.querySelector('[aria-label="查找"]').hidden`), true);
     if (platform === 'ios') await evaluate(`document.documentElement.style.setProperty('--safe-bottom', '34px')`);
@@ -477,6 +480,21 @@ try {
   assert.equal(await evaluate('window.__embeds.length + window.__web.length'), 4, '没有再加载网页');
   check('网页：又打开并带行号，看源码的那一行，不重新加载网页', webLine);
   await clean('网页');
+
+  // 没写底色的网页垫哪一种。Chrome 会自己给框画底，重现不了透出框底色的样子，只看框算出来的底色。
+  const white = 'rgb(255, 255, 255)';
+  for (const theme of ['light', 'dark']) {
+    const colors = {};
+    for (const page of ['plain', 'both', 'dark']) {
+      await open(`web/${page}.html`, ran, { theme, embed: 'ok' });
+      colors[page] = await evaluate(`getComputedStyle(document.querySelector('iframe')).backgroundColor`);
+    }
+    assert.equal(colors.plain, white, `没声明（${theme}）`);
+    assert.equal(colors.dark, 'rgb(30, 30, 30)', `只声明深色（${theme}）`);
+    if (theme === 'light') assert.equal(colors.both, white, '声明深浅两种（light）');
+    else assert.notEqual(colors.both, white, '声明深浅两种（dark）');
+    check(`网页的底色（${theme}）`, colors);
+  }
 
   // 退路：没有 coda.embed、.xhtml、coda.embed 拒绝。
   await open('web/site.html', `document.querySelector('.md h1')`);
