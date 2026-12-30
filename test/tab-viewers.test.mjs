@@ -10,7 +10,7 @@ const manifest = JSON.parse(await readFile(new URL('../package.json', import.met
 
 // 发布以后后缀不能换视图（换了，选过我们的人会掉回内置预览）：这张对照写死，改动要有意。
 const PINNED = {
-  'tab-markdown': ['md', 'markdown', 'mdx'],
+  'tab-markdown': ['md', 'markdown', 'mdx', 'html', 'htm', 'xhtml'],
   'tab-media': ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'aiff', 'aif', 'caf', 'mp4', 'm4v', 'mov', 'webm'],
   'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf'],
   'tab-text-1': ['txt', 'text', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml', 'plist', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx'],

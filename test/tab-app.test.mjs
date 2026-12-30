@@ -10,7 +10,7 @@ const SAVE_MS = 300;
 const lines = n => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
 
 // state：上次记下的；open(address)：coda.open 的行为。reload() 收掉再开一页，记录带过去。
-async function tab(t, { name = 'a.txt', files, platform = 'ios', state, line, open = async () => {}, server = fileServer(name, files) }) {
+async function tab(t, { name = 'a.txt', files, platform = 'ios', state, line, open = async () => {}, server = fileServer(name, files), embed }) {
   if (!tab.timers.has(t)) { tab.timers.add(t); t.mock.timers.enable({ apis: ['setTimeout'] }); }
   t.mock.method(globalThis, 'fetch', (...args) => server.fetch(...args));
   const events = {}, saved = [], opened = [], copied = [];
@@ -20,6 +20,7 @@ async function tab(t, { name = 'a.txt', files, platform = 'ios', state, line, op
     on: (event, fn) => { events[event] = fn; },
     open: address => { opened.push(address); return open(address); },
     copy: async text => { copied.push(text); },
+    ...(embed ? { embed } : {}),
   };
   const page = await loadTabApp(t, coda);
   await flush();
@@ -37,7 +38,7 @@ async function tab(t, { name = 'a.txt', files, platform = 'ios', state, line, op
     async save() { t.mock.timers.tick(SAVE_MS); await flush(); return state; },
     async scroll(top) { ui.body().scrollTop = top; ui.body().dispatch('scroll'); return ui.save(); },
     async context(args = {}) { await events.context({ args: { file: { name, url: OWN, ...args } } }); await flush(); },
-    reload: (options = {}) => tab(t, { name, platform, open, server, state, line, ...options }),
+    reload: (options = {}) => tab(t, { name, platform, open, server, state, line, embed, ...options }),
   };
   return ui;
 }
@@ -675,4 +676,244 @@ test('页面收掉：释放 blob:，停掉还在读的', async t => {
   const reading = await media(t, MiB);
   globalThis.window.emit({ type: 'pagehide' });
   assert.equal(reading.server.aborted, 1);
+});
+
+// ---- 网页 ----
+
+const PAGE = '<p>one</p>\n<p>two</p>\n';
+// 假的 coda.embed：记下收到的地址，每次回一个新地址；refuse 为真时拒绝。
+function embedder() {
+  const embed = async url => {
+    embed.given.push(url);
+    if (embed.refuse) throw new Error('不行');
+    return { url: `coda-web://page/${embed.given.length}` };
+  };
+  embed.given = [];
+  return embed;
+}
+async function web(t, { name = 'a.html', content = PAGE, embed = embedder(), ...options } = {}) {
+  installParser(t);
+  return withWeb(await tab(t, { name, files: { [name]: content }, embed, ...options }), embed);
+}
+function withWeb(ui, embed) {
+  const reload = ui.reload;
+  return Object.assign(ui, {
+    embed,
+    reload: async options => withWeb(await reload(options), embed),
+    frame: () => ui.all('IFRAME')[0],
+    pressed: () => ['网页', '阅读', '预览', '源码'].filter(label => ui.button(label)?.getAttribute('aria-pressed') === 'true'),
+    async choose(label) { ui.button(label).dispatch('click'); await flush(); },
+    reads: () => ui.server.requests.filter(request => request.method === 'GET').length,
+    findKey() {
+      let prevented = false;
+      globalThis.document.emit({ type: 'keydown', key: 'f', metaKey: true, preventDefault: () => { prevented = true; } });
+      return prevented;
+    },
+    findBar: () => visible(ui.page.preview.find(el => el.classList.contains('fbar'))[0]),
+  });
+}
+
+test('网页：默认「网页」，文件地址原样交给 coda.embed、换回的地址进框；只问大小不读正文；加载出来前写「读取中…」', async t => {
+  const ui = await web(t, { platform: 'mac' });
+  assert.deepEqual(ui.pressed(), ['网页']);
+  assert.ok(ui.button('阅读') && ui.button('源码') && !ui.button('预览'));
+  assert.deepEqual(ui.embed.given, [OWN]);
+  assert.equal(ui.frame().getAttribute('src'), 'coda-web://page/1');
+  assert.ok(['sandbox', 'allow'].every(name => ui.frame().getAttribute(name) === null));
+  assert.ok(ui.body().classList.contains('web'));
+  assert.deepEqual(ui.server.requests.map(request => request.method), ['HEAD']);
+  assert.equal(ui.meta(), '读取中…');
+  ui.frame().dispatch('load');
+  ui.frame().dispatch('load'); // 可能不止一次
+  assert.equal(ui.meta(), `${PAGE.length} B`);
+  assert.ok(!visible(ui.button('查找')));
+  assert.ok(!ui.findKey());
+  assert.equal((await ui.save()).mode, 'web');
+});
+
+test('网页：三种看法来回切，各自记住；从「网页」过来读一次，「阅读」「源码」之间不重读', async t => {
+  const ui = await web(t, { platform: 'mac' });
+  await ui.choose('阅读');
+  assert.equal(ui.all('IFRAME').length, 0);
+  assert.ok(!ui.body().classList.contains('web'));
+  assert.match(ui.all('P')[0].textContent, /one/);
+  const read = ui.reads();
+  assert.equal(read, 1);
+  await ui.choose('源码');
+  await ui.choose('阅读');
+  await ui.choose('源码');
+  assert.equal(ui.reads(), read);
+  await ui.scroll(120);
+  const again = await ui.reload();
+  assert.equal(again.all('IFRAME').length, 0);
+  assert.equal(again.body().scrollTop, 120);
+  assert.equal(again.button('源码').getAttribute('aria-pressed'), 'true');
+  // 换到「网页」：查找条收起、⌘F 不拦、位置不记；换回来从头、能查找
+  assert.ok(again.findKey());
+  await again.choose('网页');
+  assert.equal((await again.save()).mode, 'web');
+  assert.ok(!again.findBar());
+  assert.ok(!again.findKey());
+  assert.equal(again.embed.given.length, 2);
+  await again.choose('源码');
+  assert.equal(again.body().scrollTop, 0);
+  assert.ok(visible(again.button('查找')));
+  again.button('查找').dispatch('click');
+  assert.ok(again.findBar());
+  await again.choose('网页');
+  assert.ok(!again.findBar());
+});
+
+test('网页：没有 coda.embed、.xhtml 还是「预览／源码」', async t => {
+  for (const [name, embed] of [['a.html', null], ['a.xhtml', embedder()]]) {
+    const ui = await web(t, { name, embed });
+    assert.deepEqual(ui.pressed(), ['预览'], name);
+    assert.equal(ui.button('网页'), undefined);
+    assert.equal(ui.all('IFRAME').length, 0);
+    if (embed) assert.deepEqual(embed.given, []);
+  }
+  const htm = await web(t, { name: 'A.HTM' });
+  assert.deepEqual(htm.pressed(), ['网页']);
+});
+
+test('网页：coda.embed 拒绝就换到「阅读」并说明，记下的也是「阅读」；又打开时被拒绝一样', async t => {
+  const embed = Object.assign(embedder(), { refuse: true });
+  const ui = await web(t, { embed });
+  assert.deepEqual(ui.pressed(), ['阅读']);
+  assert.match(ui.all('P')[0].textContent, /one/);
+  assert.match(ui.meta(), /网页打不开，改看阅读版/);
+  assert.equal((await ui.save()).mode, 'preview');
+  await ui.choose('源码');
+  assert.doesNotMatch(ui.meta(), /网页打不开/);
+  embed.refuse = false;
+  await ui.choose('网页');
+  assert.ok(ui.frame());
+  embed.refuse = true;
+  await ui.context();
+  assert.deepEqual(ui.pressed(), ['阅读']);
+  assert.equal(ui.all('IFRAME').length, 0);
+  assert.match(ui.meta(), /网页打不开，改看阅读版/);
+});
+
+test('网页：15 秒没加载出来就说明、给「重试」，框留着；迟到的 load 换回平时的文字', async t => {
+  const ui = await web(t);
+  const first = ui.frame();
+  t.mock.timers.tick(14_999);
+  assert.equal(ui.meta(), '读取中…');
+  assert.ok(!visible(ui.button('重试')));
+  t.mock.timers.tick(1);
+  assert.equal(ui.meta(), '网页还没加载出来');
+  assert.ok(visible(ui.button('重试')));
+  assert.equal(ui.frame(), first);
+  first.dispatch('load');
+  assert.equal(ui.meta(), `${PAGE.length} B`);
+  assert.ok(!visible(ui.button('重试')));
+  // 「重试」换一个新框；旧框迟到的 load 不算到新的头上
+  await ui.context();
+  t.mock.timers.tick(15_000);
+  const slow = ui.frame();
+  await ui.choose('重试');
+  assert.notEqual(ui.frame(), slow);
+  assert.equal(ui.meta(), '读取中…');
+  slow.dispatch('load');
+  assert.equal(ui.meta(), '读取中…');
+  t.mock.timers.tick(15_000);
+  assert.equal(ui.meta(), '网页还没加载出来');
+  // 换了看法，计时器不再管
+  await ui.choose('源码');
+  await ui.choose('网页');
+  await ui.choose('源码'); // 这一页还没出来就走了
+  t.mock.timers.tick(15_000);
+  assert.doesNotMatch(ui.meta(), /还没加载/);
+});
+
+test('网页：又打开一次重新要地址、重新加载；读不到时旧画面留着，没了就说没了、能重试', async t => {
+  const ui = await web(t);
+  ui.frame().dispatch('load');
+  const first = ui.frame();
+  await ui.context();
+  assert.deepEqual(ui.embed.given, [OWN, OWN]);
+  assert.notEqual(ui.frame(), first);
+  assert.equal(ui.frame().getAttribute('src'), 'coda-web://page/2');
+  assert.equal(ui.meta(), '读取中…');
+  const second = ui.frame();
+  ui.server.status['a.html'] = 403;
+  await ui.context();
+  assert.equal(ui.frame(), second);
+  assert.match(ui.meta(), /更新失败：读取失败（HTTP 403）/);
+  second.dispatch('load'); // 旧画面迟到的 load 不盖掉「更新失败」
+  assert.match(ui.meta(), /更新失败/);
+  delete ui.server.status['a.html'];
+  delete ui.server.files['a.html'];
+  await ui.context();
+  assert.match(ui.text(), /文件已不存在/);
+  assert.equal(ui.all('IFRAME').length, 0);
+  assert.ok(!ui.body().classList.contains('web'));
+  assert.equal(ui.embed.given.length, 2);
+  ui.server.files['a.html'] = PAGE;
+  await retry(ui);
+  assert.ok(ui.frame());
+});
+
+test('网页：第一次就读不到，原地说明、不要地址；重试读到了才放框', async t => {
+  const server = fileServer('a.html', { 'a.html': PAGE });
+  server.status['a.html'] = 403;
+  const ui = await web(t, { server });
+  assert.match(ui.text(), /读不到这个文件读取失败（HTTP 403）/);
+  assert.deepEqual(ui.embed.given, []);
+  delete ui.server.status['a.html'];
+  await retry(ui);
+  assert.ok(ui.frame());
+});
+
+test('网页：又打开一次带行号，到源码的那一行，不先重新加载网页', async t => {
+  const ui = await web(t, { content: lines(100) });
+  await ui.save();
+  await ui.context({ line: 40 });
+  assert.deepEqual(ui.pressed(), ['源码']);
+  assert.equal(ui.embed.given.length, 1);
+  assert.equal(ui.mark(), 40);
+  assert.deepEqual(await ui.save(), { v: 1, top: 0, left: 0, mode: 'source', time: 0, line: 40 });
+  // 回到「网页」再带行号打开一次，一样
+  await ui.choose('网页');
+  ui.body().clientHeight = -300; // 假 DOM 里 offsetTop 都是 0：跳到那一行停在 100
+  await ui.context({ line: 40 });
+  assert.equal(ui.embed.given.length, 2);
+  assert.equal(ui.body().scrollTop, 100);
+  assert.equal(ui.mark(), 40);
+});
+
+test('网页：带行号又打开时文件没了，重试读到以后到源码的那一行', async t => {
+  const ui = await web(t, { content: lines(100) });
+  delete ui.server.files['a.html'];
+  await ui.context({ line: 40 });
+  assert.match(ui.text(), /文件已不存在/);
+  ui.server.files['a.html'] = lines(100);
+  await retry(ui);
+  assert.equal(ui.mark(), 40);
+  assert.equal((await ui.save()).line, 40);
+  assert.equal(ui.embed.given.length, 1);
+});
+
+test('网页：带行号读正文时人自己换回了「网页」，听后来的', async t => {
+  const ui = await web(t, { content: lines(100) });
+  const release = stall(ui.server, init => init.method !== 'HEAD'); // 读正文的请求扣着
+  await ui.context({ line: 40 });
+  await ui.choose('网页');
+  release();
+  await flush();
+  assert.deepEqual(ui.pressed(), ['网页']);
+  assert.ok(ui.frame());
+  assert.equal((await ui.save()).line, 40);
+});
+
+test('网页：带着新行号打开直接看源码；行号和记下的一样时回到上次的看法', async t => {
+  const first = await web(t, { line: 2 });
+  assert.deepEqual(first.pressed(), ['源码']);
+  assert.equal(first.mark(), 2);
+  assert.deepEqual(first.embed.given, []);
+  await first.choose('网页');
+  await first.save();
+  const again = await first.reload();
+  assert.equal(again.all('IFRAME').length, 1);
 });

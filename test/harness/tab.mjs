@@ -1,6 +1,7 @@
 // 开发用：真实 Chrome（不是 WKWebView）验收 Coda 标签里那一页（view/tab.html，设计 docs/design/phase-5.md 第 3、4、7 节）。
 // 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
 // 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
+// 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住。
 // 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
 // 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
 import assert from 'node:assert/strict';
@@ -96,6 +97,20 @@ const files = {
   // 几张高图在前、字不多：图片没到时页面短得多。
   'docs/tall.md': Buffer.from([...Array(4).fill('![高图](../tall.png)\n'), ...Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段：这一段的文字足够长，在窄屏里会折成两行，让每一段都有自己的高度。\n`)].join('\n')),
   'tall.png': png(320, 600),
+  // 照原样显示的样例网页：一张写了底色、带旁边的样式脚本图片，一张没写底色。脚本把看到的东西用 postMessage 报出来。
+  'web/site.html': Buffer.from([
+    '<!doctype html>', '<meta charset="utf-8">', '<title>示例站点</title>', '<link rel="stylesheet" href="site.css">',
+    '<h1>示例站点</h1>', '<p id="note">脚本没跑</p>', '<img src="pic.png" alt="示意图">', '<p><a href="#end">到末尾</a></p>',
+    '<div style="height: 1500px"></div>', '<p id="end">末尾</p>', '<script src="site.js"></script>', '',
+  ].join('\n')),
+  'web/site.css': Buffer.from('body { margin: 16px; background: #fdf6e3; color: #333; font: 16px sans-serif }\nh1 { color: rgb(10, 108, 255) }\nimg { max-width: 100% }\n'),
+  'web/site.js': Buffer.from(`addEventListener('load', () => {
+    document.getElementById('note').textContent = '脚本跑了';
+    parent.postMessage({ ran: true, color: getComputedStyle(document.querySelector('h1')).color, image: document.querySelector('img').naturalWidth }, '*');
+  });`),
+  'web/pic.png': png(320, 200),
+  'web/plain.html': Buffer.from('<!doctype html>\n<meta charset="utf-8">\n<h1>没写底色的网页</h1>\n<p>一段黑色的文字。</p>\n<script>addEventListener("load", () => parent.postMessage({ ran: true }, "*"))</script>\n'),
+  'web/old.xhtml': Buffer.from('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>旧页</title></head><body><h1>旧页</h1></body></html>\n'),
 };
 
 // ---- 页面里的 window.coda ----
@@ -119,6 +134,9 @@ const origError = console.error;
 console.error = (...args) => { window.__errors.push(args.join(' ')); origError(...args); };
 window.__opens = [];
 window.__saves = 0;
+window.__embeds = [];
+window.__web = [];
+addEventListener('message', event => window.__web.push({ origin: event.origin, ...event.data }));
 window.coda = {
   platform: config.platform, session: null, args: { file: config.file },
   getState: () => JSON.parse(sessionStorage.getItem(config.file.name) ?? 'null') ?? undefined,
@@ -132,11 +150,16 @@ window.coda = {
   copy: async () => {},
 };
 window.__context = extra => listeners.context({ args: { file: { ...config.file, ...extra } } });
+if (config.embed) window.coda.embed = async url => {
+  window.__embeds.push(url);
+  if (config.embed === 'refuse') throw new Error('不行');
+  return { url: config.web };
+};
 </script>`;
 
 // ---- 服务 ----
 
-const MIME = { '.wav': 'audio/wav', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.png': 'image/png', '.md': 'text/markdown', '.txt': 'text/plain' };
+const MIME = { '.xhtml': 'application/xhtml+xml', '.wav': 'audio/wav', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.png': 'image/png', '.md': 'text/markdown', '.txt': 'text/plain' };
 const requests = []; // { file, method, range }
 const refuse = new Set(); // 这些文件的整份读取回 500
 let late = null; // 不为 null 时图片的回应先扣着
@@ -181,11 +204,20 @@ const server = http.createServer(async (req, res) => {
       const parts = name.split('/'), base = parts.pop();
       const address = `/f/${++loads}/${[...parts, `~${base}`].map(encodeURIComponent).join('/')}`;
       const origin = `http://127.0.0.1:${server.address().port}`;
-      data = data.toString().replace('<script type="module"', `${shim({ ...config, file: { name: base, url: origin + address, ...(config.line ? { line: config.line } : {}) } })}<script type="module"`);
+      const web = `http://127.0.0.1:${webServer.address().port}/${name.split('/').map(encodeURIComponent).join('/')}`;
+      data = data.toString().replace('<script type="module"', `${shim({ ...config, web, file: { name: base, url: origin + address, ...(config.line ? { line: config.line } : {}) } })}<script type="module"`);
     }
     res.writeHead(200, { 'content-type': `${MIME[path.extname(file)] ?? 'application/octet-stream'}; charset=utf-8` });
     res.end(data);
   } catch { res.writeHead(404); res.end('not found'); }
+});
+
+// coda.embed 给的地址：另一个端口，和页面不是一个来源。
+const webServer = http.createServer((req, res) => {
+  const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1)), data = files[name];
+  if (data === undefined) return void res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': `${MIME[path.extname(name)]}; charset=utf-8`, 'cache-control': 'no-store' });
+  res.end(data);
 });
 
 // ---- Chrome ----
@@ -231,11 +263,12 @@ async function navigated(go, ready, what) {
   await go();
   await until(`!window.__old && document.readyState === 'complete' && (${ready})`, what);
 }
-async function open(name, ready, { platform = 'mac', theme = 'light', line, fresh = true } = {}) {
+async function open(name, ready, { platform = 'mac', theme = 'light', line, embed, fresh = true } = {}) {
   const [width, height] = SIZES[platform];
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: platform === 'ios' });
-  pageConfig = { name, platform, theme, line };
-  if (fresh) await evaluate('sessionStorage.clear()').catch(() => {});
+  pageConfig = { name, platform, theme, line, embed };
+  // 旧页收掉时还会记一次，同一个文件会把清掉的记录写回来：先让它记不了。
+  if (fresh) await evaluate('if (window.coda) window.coda.setState = () => {}; sessionStorage.clear()').catch(() => {});
   await navigated(() => send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/view/tab.html?${seq}` }), ready, `打开 ${name}`);
 }
 const reload = ready => navigated(() => send('Page.reload'), ready, '重新加载');
@@ -255,7 +288,7 @@ const lineRects = n => evaluate(`(() => {
 })()`);
 
 try {
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  for (const each of [server, webServer]) await new Promise((resolve, reject) => { each.once('error', reject); each.listen(0, '127.0.0.1', resolve); });
   profile = await mkdtemp(path.join(tmpdir(), 'rm-tab-'));
   chrome = spawn(chromePath, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
@@ -366,7 +399,7 @@ try {
   check('图片晚到、连着重建两次：还在原来那一段');
   await clean('图片晚到');
 
-  // HTML。
+  // HTML：没有 coda.embed，「预览／源码」。
   await open('page.html', `document.querySelector('.md h1')`);
   await evaluate('window.__context({ line: 3 })');
   await until(`document.querySelector('.lmark')`, 'HTML 带行号换到源码');
@@ -374,6 +407,65 @@ try {
   assert.ok(source.offset < 3 && source.inView, JSON.stringify(source));
   check('HTML 带行号：看源码的那一行', source);
   await clean('HTML');
+
+  // 网页：有 coda.embed。
+  const ran = `window.__web.some(m => m.ran)`;
+  const buttons = `[...document.querySelectorAll('.pmode button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`;
+  const choose = label => evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '${label}').click()`);
+  const frameBox = `(() => {
+    const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), frame = document.querySelector('iframe').getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(body).paddingBottom);
+    return { left: frame.left - box.left, top: frame.top - box.top, right: box.right - frame.right, bottom: box.bottom - frame.bottom - padding, padding,
+      scrolls: body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth || document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth };
+  })()`;
+  for (const platform of ['mac', 'ios']) {
+    requests.length = 0;
+    await open('web/site.html', ran, { platform, embed: 'ok' });
+    assert.deepEqual(await evaluate(buttons), ['网页*', '阅读', '源码']);
+    assert.deepEqual(await evaluate(`window.__embeds`), [await evaluate('window.coda.args.file.url')], '地址原样交过去');
+    const { origin, ...report } = (await evaluate(`window.__web`))[0];
+    assert.notEqual(origin, await evaluate('location.origin'), '框里是另一个来源');
+    assert.deepEqual(report, { ran: true, color: 'rgb(10, 108, 255)', image: 320 }, '脚本跑了，旁边的样式和图片到了');
+    assert.deepEqual(requests.filter(r => r.file === 'web/site.html').map(r => r.method), ['HEAD'], '「网页」不读正文');
+    await until(`/ B$/.test(${metaText})`, '细栏换成大小');
+    assert.equal(await evaluate(`document.querySelector('[aria-label="查找"]').hidden`), true);
+    if (platform === 'ios') await evaluate(`document.documentElement.style.setProperty('--safe-bottom', '34px')`);
+    assert.deepEqual(await evaluate(frameBox), { left: 0, top: 0, right: 0, bottom: 0, padding: platform === 'ios' ? 34 : 0, scrolls: false }, '框占满正文');
+    check(`网页（${platform}）：脚本跑了、样式和图片到了、框占满、外面没有滚动条`, report);
+  }
+  await choose('阅读');
+  await until(`document.querySelector('.md h1')`, '阅读版');
+  assert.equal(await evaluate(`document.querySelectorAll('iframe').length + document.querySelectorAll('.pbody.web').length`), 0);
+  for (const [label, ready] of [['阅读', `document.querySelector('.md h1')`], ['源码', `document.querySelector('.code')`], ['网页', ran]]) {
+    await choose(label);
+    await until(ready, `换到${label}`);
+    await saved('site.html', `s.mode === '${{ 阅读: 'preview', 源码: 'source', 网页: 'web' }[label]}'`, `记下${label}`);
+    await reload(ready);
+    assert.ok((await evaluate(buttons)).includes(`${label}*`), `重新加载后还是${label}`);
+  }
+  check('网页：换看法、重新加载以后看法还在');
+  await evaluate('window.__context()');
+  await until(`window.__embeds.length === 2 && window.__web.length === 2`, '又打开一次：重新要地址、重新加载');
+  check('网页：又打开一次真的重新加载了');
+  await evaluate('window.__context({ line: 3 })');
+  await until(`document.querySelector('.lmark')`, '带行号换到源码');
+  const webLine = await lineRects(3);
+  assert.ok(webLine.offset < 3 && webLine.inView, JSON.stringify(webLine));
+  assert.equal(await evaluate('window.__embeds.length + window.__web.length'), 4, '没有再加载网页');
+  check('网页：又打开并带行号，看源码的那一行，不重新加载网页', webLine);
+  await clean('网页');
+
+  // 退路：没有 coda.embed、.xhtml、coda.embed 拒绝。
+  await open('web/site.html', `document.querySelector('.md h1')`);
+  assert.deepEqual(await evaluate(buttons), ['预览*', '源码']);
+  await open('web/old.xhtml', `document.querySelector('.md h1')`, { embed: 'ok' });
+  assert.deepEqual(await evaluate(buttons), ['预览*', '源码']);
+  assert.equal(await evaluate('window.__embeds.length'), 0);
+  await open('web/site.html', `document.querySelector('.md h1')`, { embed: 'refuse' });
+  assert.deepEqual(await evaluate(buttons), ['网页', '阅读*', '源码']);
+  assert.match(await evaluate(metaText), /网页打不开，改看阅读版/);
+  check('网页的退路：没有 coda.embed、.xhtml、拒绝');
+  await clean('网页的退路');
 
   // 视频。
   const video = `document.querySelector('video')`;
@@ -445,7 +537,24 @@ try {
     const { data } = await send('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(shots, `${card}-${platform}-${theme}.png`), Buffer.from(data, 'base64'));
   }
-  check('截图', { dir: shots, count: cards.length * 4 });
+  let webShots = 0;
+  const shoot = async name => {
+    await wait(200);
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path.join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+    webShots++;
+  };
+  for (const platform of ['mac', 'ios']) for (const theme of ['light', 'dark']) {
+    for (const page of ['site', 'plain']) {
+      await open(`web/${page}.html`, ran, { platform, theme, embed: 'ok' });
+      await shoot(`web-${page}-${platform}-${theme}`);
+    }
+    await open('web/site.html', ran, { platform, theme, embed: 'ok' });
+    await choose('阅读');
+    await until(`document.querySelector('.md h1')`, '阅读版');
+    await shoot(`read-${platform}-${theme}`);
+  }
+  check('截图', { dir: shots, count: cards.length * 4 + webShots });
 
   assert.deepEqual(thrown, [], '页面没有未接住的异常');
   exitCode = 0;
@@ -455,7 +564,7 @@ try {
 } finally {
   ws?.close();
   await stop(chrome);
-  if (server.listening) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  for (const each of [server, webServer]) if (each.listening) await new Promise(resolve => { each.close(resolve); each.closeAllConnections(); });
   if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 process.exit(exitCode);

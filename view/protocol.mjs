@@ -99,7 +99,7 @@ const NO_PREVIEW = new Set(['mkv', 'avi']);
 // Coda 右栏标签里的查看器（设计 docs/design/phase-6.md 第 7 节）：清单里的 views、fileViewers 和模块登记的视图都以它为准。
 // 后缀发布以后不能换视图：Coda 记的是「这个后缀用哪个视图」，换了，选过我们的人会掉回内置预览。要加后缀，放进还有空位的视图。
 export const TAB_VIEWERS = Object.freeze(Object.fromEntries([
-  ['tab-markdown', 'md markdown mdx'],
+  ['tab-markdown', 'md markdown mdx html htm xhtml'],
   ['tab-media', 'mp3 m4a aac wav flac ogg opus aiff aif caf mp4 m4v mov webm'],
   ['tab-model', 'glb gltf stl obj ply 3mf'],
   ['tab-text-1', 'txt text csv tsv json jsonc json5 yaml yml xml plist css scss sass less js mjs cjs jsx'],
