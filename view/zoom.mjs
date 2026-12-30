@@ -12,12 +12,14 @@ export function zoomLimits(box, size, vector) {
 
 export const clampScale = (scale, { fit, max }) => Math.min(max, Math.max(fit, scale));
 
-// 图换了尺寸以后滚到哪，让 point（和矩形同一套坐标）下面还是图里原来那一处。
-// before、after 是换尺寸前后图的矩形，scroll 是换了以后的滚动位置。
-export function anchorScroll({ point, before, after, scroll, box }) {
-  const axis = (at, from, size, to, next, now, view) => Math.min(Math.max(0, next + 2 * MARGIN - view), Math.max(0, now + to + (at - from) / size * next - at));
+// point（和矩形同一套坐标）下面是图的哪一处，按图的宽高算比例。
+export const spotOf = (point, rect) => ({ x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height });
+
+// 图换了尺寸以后滚到哪，让图的 spot 那一处落在 point 下面。after 是换了尺寸以后图的矩形，scroll 是这时的滚动位置。
+export function anchorScroll({ point, spot, after, scroll, box }) {
+  const axis = (at, share, to, size, now, view) => Math.min(Math.max(0, size + 2 * MARGIN - view), Math.max(0, now + to + share * size - at));
   return {
-    left: axis(point.x, before.left, before.width, after.left, after.width, scroll.left, box.width),
-    top: axis(point.y, before.top, before.height, after.top, after.height, scroll.top, box.height),
+    left: axis(point.x, spot.x, after.left, after.width, scroll.left, box.width),
+    top: axis(point.y, spot.y, after.top, after.height, scroll.top, box.height),
   };
 }

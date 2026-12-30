@@ -1,7 +1,7 @@
 // 标签里图片放大的算法（设计 docs/design/phase-6.md 第 6 节）。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { anchorScroll, clampScale, zoomLimits } from '../view/zoom.mjs';
+import { anchorScroll, clampScale, spotOf, zoomLimits } from '../view/zoom.mjs';
 
 const box = { width: 560, height: 600 }; // 扣掉四周 12 以后是 536 × 576
 const near = (actual, expected, what) => assert.ok(Math.abs(actual - expected) < 1e-6, `${what ?? ''} ${actual} ≠ ${expected}`);
@@ -42,18 +42,17 @@ test('倍数的上下限：最小是适应，最大是 8 和适应的 8 倍里�
 
 // 和样式一样摆：图比窗口小时居中，比窗口大时四周留 12。
 const size = { width: 1000, height: 800 };
-const place = (window, scale, scroll) => {
-  const width = size.width * scale, height = size.height * scale;
+const place = (window, scale, scroll, of = size) => {
+  const width = of.width * scale, height = of.height * scale;
   return { width, height, left: Math.max(12, (window.width - width) / 2) - scroll.left, top: Math.max(12, (window.height - height) / 2) - scroll.top };
 };
-const range = (window, scale) => ({ left: Math.max(0, size.width * scale + 24 - window.width), top: Math.max(0, size.height * scale + 24 - window.height) });
+const range = (window, scale, of = size) => ({ left: Math.max(0, of.width * scale + 24 - window.width), top: Math.max(0, of.height * scale + 24 - window.height) });
 function zoom(from, to, point, scroll = { left: 0, top: 0 }, window = box) {
-  const before = place(window, from, scroll);
+  const spot = spotOf(point, place(window, from, scroll));
   const max = range(window, to), clipped = { left: Math.min(scroll.left, max.left), top: Math.min(scroll.top, max.top) }; // 图变小时浏览器先夹一次
   const after = place(window, to, clipped);
-  const next = anchorScroll({ point, before, after, scroll: clipped, box: window });
-  const shown = place(window, to, next);
-  return { next, max, was: [(point.x - before.left) / before.width, (point.y - before.top) / before.height], is: [(point.x - shown.left) / shown.width, (point.y - shown.top) / shown.height] };
+  const next = anchorScroll({ point, spot, after, scroll: clipped, box: window });
+  return { next, max, was: Object.values(spot), is: Object.values(spotOf(point, place(window, to, next))) };
 }
 
 test('放大、缩小前后那一点不动', () => {
@@ -69,6 +68,38 @@ test('靠边夹住：点在图外、缩回适应时，滚动位置不出范围',
   const far = zoom(0.536, 2, { x: 560, y: 600 });
   assert.deepEqual(far.next, far.max);
   assert.deepEqual(zoom(3, 0.536, { x: 100, y: 100 }, { left: 2000, top: 1500 }).next, { left: 0, top: 0 });
+});
+
+// 一次捏合：开始时记下手指中间是图的哪一处，之后每一步把那一处放到手指当前的位置。滚动位置和 WebKit 一样只存整数。
+// 返回的函数走到 next 倍，给出那一处离手指多远。
+const photo = { width: 2400, height: 1600 };
+function pinch(from, start, scroll) {
+  const spot = spotOf(start, place(box, from, scroll, photo));
+  return (next, point = start) => {
+    const max = range(box, next, photo), clipped = { left: Math.trunc(Math.min(scroll.left, max.left)), top: Math.trunc(Math.min(scroll.top, max.top)) };
+    const to = anchorScroll({ point, spot, after: place(box, next, clipped, photo), scroll: clipped, box });
+    scroll = { left: Math.trunc(to.left), top: Math.trunc(to.top) };
+    const shown = place(box, next, scroll, photo);
+    return Math.max(Math.abs(shown.left + spot.x * shown.width - point.x), Math.abs(shown.top + spot.y * shown.height - point.y));
+  };
+}
+const steps = (from, to) => Array.from({ length: 200 }, (_, i) => from + (to - from) * (i + 1) / 200);
+const within = (off, what) => assert.ok(off <= 1, `${what}：偏了 ${off}`);
+
+test('捏合分很多步：滚动位置只存整数也不越捏越偏', () => {
+  const step = pinch(0.447, { x: 200, y: 250 }, { left: 100, top: 40 });
+  for (const scale of [...steps(0.447, 3.2), ...steps(3.2, 0.447)]) within(step(scale), `${scale} 倍`);
+});
+
+test('边捏边移：图上那一处跟着手指', () => {
+  const step = pinch(0.447, { x: 200, y: 250 }, { left: 100, top: 40 });
+  steps(0.447, 1).forEach((scale, i) => within(step(scale, { x: 200 + i / 4, y: 250 - i / 4 }), `第 ${i + 1} 步`));
+});
+
+test('同一次捏合里缩到适应再放大：回到原来那一处', () => {
+  const step = pinch(0.447, { x: 200, y: 250 }, { left: 100, top: 40 });
+  step(zoomLimits(box, photo, false).fit);
+  within(step(0.447), '放回原来的倍数');
 });
 
 test('窗口变大变小：适应的倍数跟着变', () => {

@@ -35,8 +35,9 @@ async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', serve
     meta: () => byClass('pmeta').textContent,
     stage: () => byClass('zoom'),
     img: () => all(el => el.tagName === 'IMG')[0],
-    // 头部放大按钮的文字；没有为 null。
-    button: () => { const slot = byClass('pinspect-slot'); return visible(slot) ? slot.textContent : null; },
+    slot: () => byClass('pinspect-slot'),
+    // 头部放大按钮的文字；看不见为 null。
+    button: () => { const button = byClass('pinspect-slot').children[0]; return button && visible(button) && button.style.visibility !== 'hidden' ? button.textContent : null; },
     press: () => byClass('pinspect-slot').children[0].dispatch('click'),
     width: () => Number.parseFloat(ui.img().style.width),
     retry: () => byClass('pbody').find(el => el.tagName === 'BUTTON')[0].dispatch('click'),
@@ -116,6 +117,36 @@ test('SVG：撑满、细栏只写大小、没有「实际大小」；放大后�
   assert.equal(ui.button(), '适应窗口');
   ui.press();
   assert.equal(ui.width(), 536);
+});
+
+test('按钮的位置从挂上就留着：小图、SVG 适应时只是看不见，放大后看得见', async t => {
+  for (const [name, natural] of [['a.png', [100, 80]], ['a.svg', [24, 24]]]) {
+    const ui = await tab(t, { name });
+    const kept = visibility => {
+      assert.ok(visible(ui.slot()), `${name}：位置留着`);
+      assert.deepEqual(ui.slot().children.map(button => [button.textContent !== '', button.style.visibility]), [[true, visibility]], name);
+    };
+    kept('hidden'); // 还没解好
+    await ui.load(natural);
+    kept('hidden');
+    ui.tap(1000);
+    ui.tap(1100);
+    kept('');
+    ui.press();
+    kept('hidden');
+  }
+});
+
+test('换上新图之前先去掉旧图的 src', async t => {
+  const ui = await tab(t);
+  await ui.load();
+  const old = ui.img(), stage = ui.stage(), replace = stage.replaceChildren.bind(stage);
+  let atSwap;
+  stage.replaceChildren = (...nodes) => { atSwap = old.getAttribute('src'); replace(...nodes); };
+  await ui.reopen();
+  assert.equal(old.getAttribute('src'), 'blob:1', '新的解好以前不动');
+  await ui.load();
+  assert.equal(atSwap, null);
 });
 
 test('窗口大小变了：适应着的重新适应，放大着的不动', async t => {
@@ -220,6 +251,7 @@ test('读到了、显示不出来：单独说、指向「内置预览」、能�
   const ui = await tab(t);
   await ui.load(BIG, 'error');
   assert.equal(ui.text(), UNSHOWN);
+  assert.equal(ui.images[0].getAttribute('src'), null);
   assert.equal(ui.meta(), '3 B');
   assert.deepEqual(ui.revoked, ['blob:1']);
   ui.retry();
@@ -299,11 +331,12 @@ test('旧的那张图晚解出来也不摆上，它的 blob: 已经释放', asyn
   await ui.load();
   const shown = ui.img();
   await ui.load(BIG, 'load', ui.images[0]);
+  assert.equal(ui.images[0].getAttribute('src'), null);
   assert.equal(ui.img(), shown);
   assert.equal(shown.getAttribute('src'), 'blob:2');
 });
 
-test('页面收掉：停掉在途的读取，释放 blob:', async t => {
+test('页面收掉：停掉在途的读取，释放 blob:，图的 src 去掉', async t => {
   const server = fileServer('a.png', { 'a.png': 'PNG' });
   const { signals } = hold(server);
   await tab(t, { server });
@@ -314,6 +347,8 @@ test('页面收掉：停掉在途的读取，释放 blob:', async t => {
     if (loaded) await ui.load();
     globalThis.window.emit({ type: 'pagehide' });
     assert.deepEqual(ui.revoked, ['blob:1'], loaded ? '显示着' : '还在解');
+    if (!loaded) await ui.load(); // 作废的那张这时才解出来
+    assert.equal(ui.images[0].getAttribute('src'), null, loaded ? '显示着' : '还在解');
   }
 });
 

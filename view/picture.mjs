@@ -5,7 +5,7 @@ import { inkOf } from './ink.mjs';
 import { bindPinch } from './pinch.mjs';
 import { mediaOf } from './protocol.mjs';
 import { BUFFER_LIMIT } from './tab-media.mjs';
-import { anchorScroll, clampScale, zoomLimits } from './zoom.mjs';
+import { anchorScroll, clampScale, spotOf, zoomLimits } from './zoom.mjs';
 
 const SAMPLE = 128; // 取样的最长边
 const TAP_MS = 350, TAP_REACH = 30; // 两次点按隔多久、差多远以内算双击
@@ -23,12 +23,14 @@ export function mountImage({ body, head, path }) {
     const at = body.getBoundingClientRect(), { width, height } = view();
     return { x: at.left + width / 2, y: at.top + height / 2 };
   };
-  const button = h('button', { class: 'link', onclick: () => zoom(fitted ? 1 : limits.fit, middle()) });
+  const button = h('button', { class: 'link', onclick: () => zoom(fitted ? 1 : limits.fit, middle()) }, '实际大小');
+  // 按钮的位置一直留着，不需要时只是看不见：头部忽高忽低，图和手指下的那一处会跟着挪。
+  button.style.visibility = 'hidden';
+  head.replaceChildren(button);
+  head.hidden = false;
   const paint = () => {
-    const on = !fitted || (!vector && limits.fit < 1);
     button.textContent = fitted ? '实际大小' : '适应窗口';
-    head.replaceChildren(...(on ? [button] : []));
-    head.hidden = !on;
+    button.style.visibility = !fitted || (!vector && limits.fit < 1) ? '' : 'hidden';
   };
   const draw = () => {
     img.style.width = `${size.width * scale}px`;
@@ -36,13 +38,13 @@ export function mountImage({ body, head, path }) {
     paint();
   };
   const measure = () => { limits = zoomLimits(view(), size, vector); };
-  function zoom(next, point) {
-    const before = img.getBoundingClientRect();
+  const spotAt = point => spotOf(point, img.getBoundingClientRect());
+  // 换到 next 倍，把图的 spot 那一处放到 point 下面。
+  function zoom(next, point, spot = spotAt(point)) {
     scale = clampScale(next, limits);
     fitted = scale === limits.fit;
     draw();
-    const after = img.getBoundingClientRect();
-    const to = anchorScroll({ point, before, after, box: view(), scroll: { left: body.scrollLeft, top: body.scrollTop } });
+    const to = anchorScroll({ point, spot, after: img.getBoundingClientRect(), box: view(), scroll: { left: body.scrollLeft, top: body.scrollTop } });
     body.scrollLeft = to.left;
     body.scrollTop = to.top;
   }
@@ -54,7 +56,7 @@ export function mountImage({ body, head, path }) {
     tap = again ? null : { time: event.timeStamp, x: event.clientX, y: event.clientY };
     if (again) zoom(fitted ? limits.double : limits.fit, { x: event.clientX, y: event.clientY });
   });
-  bindPinch(stage, { scale: () => scale, zoom });
+  bindPinch(stage, { scale: () => scale, spotAt, zoom });
 
   // 窗口大小变了：适应着的重新适应，放大着的不动。
   const watcher = new ResizeObserver(() => {
@@ -99,22 +101,26 @@ export function mountImage({ body, head, path }) {
         next.src = pending ?? address;
       });
       if (loaded) await next.decode().catch(() => {}); // 只为换上时不闪
-      if (mine.signal.aborted || !loaded) return null;
+      if (mine.signal.aborted || !loaded) {
+        next.removeAttribute('src');
+        return null;
+      }
       // 没写尺寸的 SVG 有的浏览器报 0：按替换元素的默认大小。
       size = { width: next.naturalWidth || 300, height: next.naturalHeight || 150 };
       const ink = blob && !opaque ? inkClass(next) : null;
       if (ink) next.className = ink;
       const at = { left: body.scrollLeft, top: body.scrollTop };
-      const first = img === null;
+      const old = img;
       img = next;
       // 先量窗口、定好尺寸再摆上：按原始尺寸摆进去会撑出滚动条，量到的窗口就小了。
       measure();
       scale = fitted ? limits.fit : clampScale(scale, limits);
       fitted = scale === limits.fit;
       draw();
+      // 不再用的图要趁还挂着去掉 src：带着 src 摘掉的，WebKit 一直留着它的数据。
+      old?.removeAttribute('src');
       stage.replaceChildren(img);
-      if (first) body.replaceChildren(stage);
-      if (!first) { body.scrollLeft = at.left; body.scrollTop = at.top; }
+      if (old) { body.scrollLeft = at.left; body.scrollTop = at.top; } else body.replaceChildren(stage);
       if (url) URL.revokeObjectURL(url);
       url = pending;
       pending = null;
@@ -124,6 +130,7 @@ export function mountImage({ body, head, path }) {
     dispose() {
       cancel();
       watcher.disconnect();
+      img?.removeAttribute('src');
       if (url) URL.revokeObjectURL(url);
       url = null;
     },

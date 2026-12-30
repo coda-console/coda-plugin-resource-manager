@@ -2,7 +2,7 @@
 // 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
 // 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
 // 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住、没写底色的按声明垫底。
-// 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
+// 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、头部高度不变、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
 // 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
 // 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
 import assert from 'node:assert/strict';
@@ -567,9 +567,9 @@ try {
   // 图相对窗口（正文扣掉底部安全区）四边留着多少、能滚多远。
   const picture = () => evaluate(`(() => {
     const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), img = document.querySelector('.zoom img'), r = img.getBoundingClientRect();
-    const bottom = box.top + body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom), button = document.querySelector('.pinspect-slot');
+    const bottom = box.top + body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom), button = document.querySelector('.pinspect-slot button');
     return { left: r.left - box.left, top: r.top - box.top, right: box.left + body.clientWidth - r.right, bottom: bottom - r.bottom, width: r.width, height: r.height,
-      x: r.left, y: r.top, scrollX: body.scrollWidth - body.clientWidth, scrollY: body.scrollHeight - body.clientHeight, button: button.hidden ? null : button.textContent };
+      x: r.left, y: r.top, scrollX: body.scrollWidth - body.clientWidth, scrollY: body.scrollHeight - body.clientHeight, button: button && getComputedStyle(button).visibility !== 'hidden' ? button.textContent : null };
   })()`);
   const close = (actual, expected, what) => assert.ok(Math.abs(actual - expected) <= 1, `${what}：${actual} ≠ ${expected}`);
   const whole = (at, what) => {
@@ -610,6 +610,10 @@ try {
     const pinched = await picture();
     close(pinched.width, doubled.width * 1.7, '捏合 1.7 倍');
     stayed(doubled, pinched, other, '捏合');
+    await pinch(other, ...Array.from({ length: 200 }, (_, i) => 1 + (i + 1) / 1000));
+    const crept = await picture();
+    close(crept.width, pinched.width * 1.2, '捏合 1.2 倍');
+    stayed(pinched, crept, other, '分 200 步捏合');
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       await evaluate(`document.querySelector('.pbody').scrollTo(${x} * 1e6, ${y} * 1e6)`);
       const corner = await picture();
@@ -638,6 +642,18 @@ try {
   }
   await clean('图片');
 
+  // 按钮出不出来，头部一样高。
+  const headHeight = `document.querySelector('.phead').getBoundingClientRect().height`;
+  for (const platform of ['mac', 'ios']) for (const name of ['pic/icon.png', 'pic/logo.svg']) {
+    await open(name, shownImage, { platform });
+    const height = await evaluate(headHeight);
+    assert.equal((await picture()).button, null);
+    await doubleClick(spot(await picture(), 0.5, 0.5));
+    assert.equal((await picture()).button, '适应窗口');
+    assert.equal(await evaluate(headHeight), height, `${name} ${platform}：头部高度不变`);
+  }
+  check('小图和 SVG 放大前后头部一样高');
+
   // 滚动条占位置的 Mac（接了鼠标，或系统设成始终显示）：换新时量到的窗口不能少掉一条滚动条。
   await open('pic/photo.png', shownImage);
   await evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pbody::-webkit-scrollbar { width: 15px; height: 15px }' }))`);
@@ -655,6 +671,15 @@ try {
     return width;
   })()`);
   check('滚动条占位置时，适应窗口还是正好', { scrollbar: taken });
+
+  // 同样占位置的滚动条，页面一加载就有：第一次打开长图。
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '.pbody::-webkit-scrollbar { width: 15px; height: 15px }' })))` });
+  await open('pic/long.png', shownImage);
+  await wait(100);
+  whole(await picture(), '滚动条占位置时打开长图');
+  await clean('滚动条占位置时打开长图');
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  check('滚动条占位置时打开长图，页面没有报错');
 
   // 换新：扣住整份读取时旧图还在，逐帧看没有空白、尺寸只变一次。
   files['pic/swap.png'] = files['pic/photo.png'];
