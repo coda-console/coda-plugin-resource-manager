@@ -83,6 +83,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // open(path, scroll) 带了要恢复的位置时，返回的 Promise 在「位置用上了」时变 true（正文到了、已设好位置；读取失败不算，位置留着等重试），
 // 在「位置作废」时变 false（预览关了、改看别的文件）。读取被刷新、重载或 changed 作废时位置不丢：接替它的那次读取接着带上，用上才算完。
 // reopen()（标签页：同一个文件又被打开一次）是后台刷新加同样的 Promise：正文还在（没变、换了新内容、更新失败留着旧的）算用上；正文没了，留着清掉时的位置等重试。
+// 有一张图正直接用地址加载时不刷新，接着等它。
 // 文件内查找（第 18.6 节、第 26.2 节）是预览自己的一部分，接在预览已有的生命周期上：open 换了文件、reload、stop、close 关查找；refresh 保留；release 不碰。
 // 页面只负责入口：canFind（有显示着的文本才有，富文本预览也有）、openFind()（⌘F、iPhone 的「查找」菜单项）。consumed(event)：这个按键已经被菜单消费了（菜单开着时的 Esc）。
 // selectionMenu(event, { path, text, startLine, endLine })：给了就接管正文里选中文字的右键（只有 Mac 传）；预览不知道菜单里是什么。
@@ -93,7 +94,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
 // 下面几项只有标签页传：findButton 头部放「查找」（有可查找的文字时才露出来）；offerRetry「文件已不存在」、取不到模型文件和音视频出错时也给「重试」；swapChanged 刷新发现音视频、模型变了直接换上新的；unpreviewableHint 不能预览时多说的一句；
 // attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式（要重读的，读完再叫一次）。
-// mountImage({ body, head, path }) → { load, cancel, dispose }：图片由它读和画（view/picture.mjs，docs/design/phase-6.md 第 6 节），读用 source.blob(path, signal)；每次重读，不按大小判断没变。
+// mountImage({ body, head, path }) → { load, cancel, dispose, direct }：图片由它读和画（view/picture.mjs，docs/design/phase-6.md 第 6 节），读用 source.blob(path, signal)；每次重读，不按大小判断没变。
 // canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 打开」按钮，认不出的大文件内容是文字时头部也放一个；canOpenInCoda 缺省为假，不放按钮，动作由页面给。
 // embed() → Promise<{ url }>：标签页里能把这个 HTML 照网页原样显示时给（docs/design/phase-6.md 第 5 节）：头部是「网页／阅读／源码」，「网页」只读开头一段（问到整份的大小，按声明的深浅垫底），再把换回的地址放进框里。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
@@ -540,7 +541,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     // line：这次要去的行号。「网页」里没有正文，直接换到源码读，不先重新加载网页（里面的脚本会再跑一遍）。
     reopen(line = null) {
       const used = carry?.used ?? carryFor(null);
-      if (line !== null && modes.state().mode === 'web') setMode('source'); else load(true);
+      if (line !== null && modes.state().mode === 'web') setMode('source'); else if (!picture?.direct) load(true); // 再下一份停不下前一份
       return used;
     },
     // 内容的来源变了（根目录换了位置）：旧正文不能留，也不能按元数据判断「没变」。

@@ -11,7 +11,7 @@ const BIG = [1000, 800]; // 适应 0.536
 const UNSHOWN = '这张图片显示不出来可以在右上角「⋯」里换成「内置预览」。重试';
 
 async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', server = fileServer(name, { [name]: content }) } = {}) {
-  const images = [], blobs = [], revoked = [], inits = [];
+  const images = [], blobs = [], revoked = [], inits = [], states = [];
   t.mock.method(globalThis, 'fetch', (url, init = {}) => { inits.push(init); return server.fetch(url, init); });
   t.mock.method(URL, 'createObjectURL', blob => { blobs.push(blob); return `blob:${blobs.length}`; });
   t.mock.method(URL, 'revokeObjectURL', url => revoked.push(url));
@@ -24,7 +24,7 @@ async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', serve
     if (style) Object.defineProperty(globalThis, 'getComputedStyle', style); else delete globalThis.getComputedStyle;
   });
   const events = {};
-  const page = await loadTabApp(t, { platform, session: null, args: { file: { name, url: OWN } }, getState: () => undefined, setState: () => {}, on: (event, fn) => { events[event] = fn; }, open: async () => {}, copy: async () => {} });
+  const page = await loadTabApp(t, { platform, session: null, args: { file: { name, url: OWN } }, getState: () => undefined, setState: state => states.push(state), on: (event, fn) => { events[event] = fn; }, open: async () => {}, copy: async () => {} });
   await flush();
   const all = test => page.preview.find(test);
   const byClass = cls => all(el => el.classList.contains(cls))[0];
@@ -47,7 +47,9 @@ async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', serve
       img.dispatch(event);
       await flush();
     },
-    async reopen() { events.context({ args: { file: { name, url: OWN } } }); await flush(); },
+    async reopen(line) { events.context({ args: { file: { name, url: OWN, line } } }); await flush(); },
+    // 页面藏起来时记下的状态。
+    saved() { events.visibility(false); return states.at(-1); },
     tap(timeStamp, x = 100, y = 100) { ui.stage().dispatch('click', { timeStamp, clientX: x, clientY: y }); },
   };
   Object.assign(byClass('pbody'), { clientWidth: BOX.width, clientHeight: BOX.height });
@@ -288,15 +290,53 @@ function oversized() {
   return server;
 }
 
-test('超过 64 MiB 的图还没出来又点开：第一张立刻没有 src（不等 load、error），第二张照常显示', async t => {
+test('超过 64 MiB 的图还没出来又点开两次：接着等原来那次，不重问大小、不另起一张；出来以后那两次也算数', async t => {
   const ui = await tab(t, { server: oversized() });
+  await ui.reopen(5);
+  await ui.reopen(7);
+  assert.equal(ui.images.length, 1);
+  assert.equal(ui.inits.length, 1, '大小只问一次');
   assert.equal(ui.images[0].getAttribute('src'), OWN);
+  await ui.load();
+  assert.equal(ui.img(), ui.images[0]);
+  assert.equal(ui.width(), 536);
+  assert.equal(ui.saved().line, 7);
+});
+
+test('超过 64 MiB 的图显示着，又点开、还没好再点开：只另起一张，旧图一直带着 src，新的好了才换', async t => {
+  const ui = await tab(t, { server: oversized() });
+  await ui.load();
+  const old = ui.img();
   await ui.reopen();
-  assert.equal(ui.images[0].getAttribute('src'), null);
-  assert.equal(ui.images[1].getAttribute('src'), OWN);
+  await ui.reopen();
+  assert.equal(ui.images.length, 2);
+  assert.equal(ui.img(), old);
+  assert.equal(old.getAttribute('src'), OWN);
   await ui.load();
   assert.equal(ui.img(), ui.images[1]);
-  assert.equal(ui.width(), 536);
+  assert.equal(old.getAttribute('src'), null);
+});
+
+test('超过 64 MiB 的图显示出来以后再点开：重新读一次', async t => {
+  const ui = await tab(t, { server: oversized() });
+  await ui.load();
+  await ui.reopen();
+  assert.equal(ui.inits.length, 2);
+  assert.equal(ui.images.length, 2);
+  assert.equal(ui.images[1].getAttribute('src'), OWN);
+});
+
+test('超过 64 MiB 的图加载失败：说显示不出来；「重试」、再点开都重新读', async t => {
+  const ui = await tab(t, { server: oversized() });
+  await ui.load(BIG, 'error');
+  assert.equal(ui.text(), UNSHOWN);
+  ui.retry();
+  await flush();
+  assert.equal(ui.images.length, 2);
+  await ui.load(BIG, 'error');
+  await ui.reopen();
+  assert.equal(ui.images.length, 3);
+  assert.equal(ui.images[2].getAttribute('src'), OWN);
 });
 
 test('超过 64 MiB 的图还没出来、页面收掉：那张立刻没有 src', async t => {

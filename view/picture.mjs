@@ -16,6 +16,7 @@ export function mountImage({ body, head, path }) {
   const opaque = type === 'image/jpeg' || type === 'image/bmp'; // 没有透明，不用看
   let reading = null, pending = null, url = null; // 在途的读取、它的 blob:、显示着的 blob:
   let img = null, size = null, limits = null, scale = 1, fitted = true, tap = null;
+  let direct = false; // 有一张正直接用地址加载、还没摆上
 
   // 窗口：正文扣掉底部安全区的留白。
   const view = () => ({ width: body.clientWidth, height: body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom) });
@@ -83,9 +84,11 @@ export function mountImage({ body, head, path }) {
     reading?.abort();
     if (pending) URL.revokeObjectURL(pending);
     pending = null;
+    direct = false;
   }
 
   return {
+    get direct() { return direct; },
     // 读一次、换上。address：文件地址；bytes：大小；read(signal) → Promise<Blob>。超过上限的不读进内存，直接用地址。
     // 返回 { width, height, vector }；显示不出来、或者这次已经作废返回 null（旧图原样留着）。读不到时抛错。
     async load({ address, bytes, read }) {
@@ -98,11 +101,13 @@ export function mountImage({ body, head, path }) {
       const loaded = await new Promise(resolve => {
         next.addEventListener('load', () => resolve(true));
         next.addEventListener('error', () => resolve(false));
-        // 作废了就别再下载。去掉 src 以后不会再来 load、error。
+        // 作废了就撒手。去掉 src 以后不会再来 load、error；但 WebKit 里停不下已经开始的下载，要等换页、关页面。所以直接用地址加载着的，又打开一次不走这里（direct）。
         mine.signal.addEventListener('abort', () => { next.removeAttribute('src'); resolve(false); });
         next.src = pending ?? address;
+        direct = !blob;
       });
       if (loaded) await next.decode().catch(() => {}); // 只为换上时不闪
+      if (!mine.signal.aborted) direct = false; // 作废的不动：可能已经是后一次的了
       if (mine.signal.aborted || !loaded) {
         next.removeAttribute('src');
         return null;
