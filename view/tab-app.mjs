@@ -2,6 +2,7 @@
 // 切走标签时整个页面被收掉，回来重新加载，看到哪全靠 coda.getState 里的那份记录。
 import { mountHint } from './hint.mjs';
 import { mountPreview } from './preview.mjs';
+import { mountImage } from './picture.mjs';
 import { OpenCategory, openCategoryOf } from './protocol.mjs';
 import { attachBuffered } from './tab-media.mjs';
 import { tabSource } from './tab-source.mjs';
@@ -47,7 +48,10 @@ const preview = mountPreview($('preview'), {
   swapChanged: true,
   unpreviewableHint: '可以在右上角「⋯」里换成「内置预览」。',
   attachMedia: coda.platform === 'mac' ? attachBuffered : null,
+  mountImage,
   onMode: () => queueSave(),
+  // coda.embed 只认 .html、.htm；地址原样交过去。
+  embed: typeof coda.embed === 'function' && /\.html?$/i.test(file.name) ? () => coda.embed(file.url) : null,
   openRelative: openNeighbor,
   openExternal: url => Promise.resolve().then(() => coda.open(url)).then(() => hint.hide(), error => failed(error, '链接')),
   copyEmail: email => Promise.resolve().then(() => coda.copy(email)).then(() => hint.show('已复制邮箱', { warn: false }), () => hint.show('没能复制邮箱')),
@@ -90,7 +94,7 @@ preview.open(file.name, to, { mode, line }).then(used => {
 coda.on('context', ({ args }) => {
   saveNow(); // 刚滚到的位置先记下：正文可能马上被清掉
   wanted = lineOf(args);
-  preview.reopen().then(used => {
+  preview.reopen(wanted).then(used => {
     if (!used) return;
     if (wanted !== null) preview.toLine(wanted);
     line = wanted;

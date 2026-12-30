@@ -1,4 +1,5 @@
 // 文件预览：只接收路径和内容的来源（view/source.mjs），不依赖树的状态。readFile 是纯逻辑；mountPreview 才碰 DOM。
+import { backingOf } from './backing.mjs';
 import { h } from './dom.mjs';
 import { createFind } from './find.mjs';
 import { formatDuration, formatSize } from './format.mjs';
@@ -8,7 +9,7 @@ import { icon, iconFor } from './icons.mjs';
 import { languageOf } from './languages.mjs';
 import { renderMarkdown } from './markdown.mjs';
 import { createModes } from './modes.mjs';
-import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf } from './protocol.mjs';
+import { ContentKind, EntryKind, ErrorCode, IMAGE_LIMIT, OpenCategory, TEXT_LIMIT, imageType, mediaOf, openCategoryOf, tooBigToGuess } from './protocol.mjs';
 import { clippedRichSelection, clippedSelection, linesOf } from './selection.mjs';
 import { mayBeText, offersTextView } from './model3d.mjs';
 import { pageSource } from './source.mjs';
@@ -69,6 +70,7 @@ function hasLongCode(root) {
   return false;
 }
 
+const WEB_TIMEOUT_MS = 15_000;
 const formatTime = ms => new Date(ms).toLocaleString('zh-CN', { hour12: false });
 const modified = ms => (ms === null ? '' : `修改于 ${formatTime(ms)}`); // 不知道修改时间就不写
 export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
@@ -81,6 +83,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // open(path, scroll) 带了要恢复的位置时，返回的 Promise 在「位置用上了」时变 true（正文到了、已设好位置；读取失败不算，位置留着等重试），
 // 在「位置作废」时变 false（预览关了、改看别的文件）。读取被刷新、重载或 changed 作废时位置不丢：接替它的那次读取接着带上，用上才算完。
 // reopen()（标签页：同一个文件又被打开一次）是后台刷新加同样的 Promise：正文还在（没变、换了新内容、更新失败留着旧的）算用上；正文没了，留着清掉时的位置等重试。
+// 有一张图正直接用地址加载时不刷新，接着等它。
 // 文件内查找（第 18.6 节、第 26.2 节）是预览自己的一部分，接在预览已有的生命周期上：open 换了文件、reload、stop、close 关查找；refresh 保留；release 不碰。
 // 页面只负责入口：canFind（有显示着的文本才有，富文本预览也有）、openFind()（⌘F、iPhone 的「查找」菜单项）。consumed(event)：这个按键已经被菜单消费了（菜单开着时的 Esc）。
 // selectionMenu(event, { path, text, startLine, endLine })：给了就接管正文里选中文字的右键（只有 Mac 传）；预览不知道菜单里是什么。
@@ -91,15 +94,19 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // 不传 media 就一律走分块读取（直接挂载预览的测试用）。
 // 下面几项只有标签页传：findButton 头部放「查找」（有可查找的文字时才露出来）；offerRetry「文件已不存在」、取不到模型文件和音视频出错时也给「重试」；swapChanged 刷新发现音视频、模型变了直接换上新的；unpreviewableHint 不能预览时多说的一句；
 // attachMedia(el, { url, path, size, say }) → 释放函数：音视频的内容由它接到元素上，say 显示它的进度；onMode() 用户换了显示方式（要重读的，读完再叫一次）。
-// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 预览」按钮；canOpenInCoda 缺省为假，不放按钮，动作同行菜单「打开方式」里选 Coda，由页面给。
+// mountImage({ body, head, path }) → { load, cancel, dispose, direct }：图片由它读和画（view/picture.mjs，docs/design/phase-6.md 第 6 节），读用 source.blob(path, signal)；每次重读，不按大小判断没变。
+// canOpenInCoda(path)、openInCoda(path)：「不预览」提示里的「用 Coda 打开」按钮，认不出的大文件内容是文字时头部也放一个；canOpenInCoda 缺省为假，不放按钮，动作由页面给。
+// embed() → Promise<{ url }>：标签页里能把这个 HTML 照网页原样显示时给（docs/design/phase-6.md 第 5 节）：头部是「网页／阅读／源码」，「网页」只读开头一段（问到整份的大小，按声明的深浅垫底），再把换回的地址放进框里。
 // 3D 模型（第 21 节）：mountModel 挂查看器（默认 viewer3d.mjs，测试可换）。gltf、obj、stl、ply 的内容是文本时头部有「3D / 文本」切换，文本走分块读取。
-export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, swapChanged = false, unpreviewableHint = null, attachMedia = null, onMode = () => {} }) {
+export function mountPreview(el, { read, copy, actions = [], copyInHead = true, titleInHead = true, back = null, selectionMenu = null, consumed = () => false, media = null, source = pageSource({ read, media }), mountModel = mountViewer, openExternal = null, openRelative = null, copyEmail = null, canOpenInCoda = () => false, openInCoda = null, findButton = false, offerRetry = false, swapChanged = false, unpreviewableHint = null, attachMedia = null, mountImage = null, onMode = () => {}, embed = null }) {
   const name = h('div', { class: 'pname truncate' }), meta = h('div', { class: 'pmeta caption secondary truncate' }, ' ');
   const fileIcon = h('span', { class: 'pico', 'aria-hidden': 'true' });
   // 图标按钮：可访问名称和 Mac 的悬停提示都是 label；没有图标的退回文字。
   const action = (label, glyph, run) => h('button', { class: glyph ? 'icon' : 'link', 'aria-label': label, title: label, onclick: run }, glyph ? icon(glyph, 18) : label);
   const copyPath = () => path !== null && copy(path);
   const retryButton = h('button', { class: 'link', onclick: () => load(!changed), hidden: true }, '重试');
+  const codaButton = h('button', { class: 'link', onclick: () => openInCoda(path) }, '用 Coda 打开');
+  const codaSlot = h('span', { class: 'pcoda', hidden: true }); // 要用时才放进按钮
   const body = h('div', { class: 'pbody', tabindex: '-1' }); // 可聚焦：关查找条后焦点回正文
   const modes = createModes();
   let modeButtons = [];
@@ -112,7 +119,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const finder = findButton ? action('查找', 'search', openFind) : null;
   if (finder) finder.hidden = true;
   const extra = actions.map(({ label, icon: glyph, run }) => { const button = action(label, glyph, () => path !== null && run(path, button)); return button; });
-  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, ...(finder ? [finder] : []), retryButton,
+  el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, ...(finder ? [finder] : []), codaSlot, retryButton,
     ...(copyInHead ? [action('复制路径', 'copy', copyPath)] : []), ...extra), find.el, body);
   find.done.addEventListener('click', () => { find.close(); body.focus(); });
   // 查找条的键盘：Esc 关（从查找条里关，焦点回正文；焦点在正文里，焦点留在正文）；⌘G、⇧⌘G 下一个、上一个。输入法组字中的按键不管，菜单消费掉的 Esc 不再处理。
@@ -130,7 +137,14 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     }
   });
   let textShown = false, pendingFind = null; // 现在显示的是不是文本（源码或富文本预览）；show() 换好的正文，等滚动位置设好再交给查找
-  const setTextShown = on => { textShown = on; if (finder) finder.hidden = !on; };
+  // size：显示着的文字是多大的文件；因为太大没交给 Coda 的，头部给出路。
+  const setTextShown = (on, size) => {
+    textShown = on;
+    if (finder) finder.hidden = !on;
+    const offer = on && tooBigToGuess(path, size) && canOpenInCoda(path);
+    codaSlot.replaceChildren(...(offer ? [codaButton] : []));
+    codaSlot.hidden = !offer;
+  };
   let markLine = null, code = null; // 要标出来的行号；现在显示的源码 { el, lines, mark, at }，mark 是盖在上面的那一层，at 是其中标出来的那一行
   const drawMark = () => {
     if (!code) return;
@@ -156,18 +170,20 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const settle = used => { const c = carry; carry = null; c?.settle(used); };
   const carryFor = scroll => { const next = { scroll }; next.used = new Promise(done => { next.settle = done; }); carry = next; return next.used; };
   let metaText = ' ', metaTitle = '', stale = null, changed = false; // stale：后台刷新失败的原因，此时正文还是上次的；changed：正在播放的文件变了，等用户点「重载」
-  // 更新失败和文件已变化的提示占用元信息那一行，重试（重载）按钮在头部，所以正文不会被顶动。
+  let slow = false, webRefused = false; // slow：网页放进框里很久还没加载出来；webRefused：网页打不开，这才改看的阅读版
+  // 更新失败、文件已变化和网页没出来的提示占用元信息那一行，重试（重载）按钮在头部，所以正文不会被顶动。
   const paintMeta = () => {
-    meta.textContent = stale ? `更新失败：${stale}` : changed ? '文件已变化' : metaText;
-    meta.title = stale ?? (changed ? '点「重载」按新内容重新播放' : metaTitle);
-    meta.classList.toggle('warn', stale !== null || changed);
-    retryButton.hidden = stale === null && !changed;
+    meta.textContent = stale ? `更新失败：${stale}` : changed ? '文件已变化' : slow ? '网页还没加载出来' : metaText;
+    meta.title = stale ?? (changed ? '点「重载」按新内容重新播放' : slow ? '' : metaTitle);
+    meta.classList.toggle('warn', stale !== null || changed || slow);
+    retryButton.hidden = stale === null && !changed && !slow;
     retryButton.textContent = !stale && changed ? '重载' : '重试';
   };
-  const setMeta = (text, title = '') => { metaText = text; metaTitle = title; stale = null; changed = false; paintMeta(); };
+  const setMeta = (text, title = '') => { metaText = text; metaTitle = title; stale = null; changed = false; slow = false; paintMeta(); };
   const setStale = reason => { stale = reason; paintMeta(); };
   let player = null; // 正在显示的音视频或图片元素
   let viewer = null; // 正在显示的 3D 模型视图：revoke 释放它，stop 只停加载和动画
+  let picture = null; // mountImage 给的图片视图
   let lastResult = null, richFiles = null; // 富文本模式切换时复用已读正文和取到的地址
   let bodyVersion = 0; // 正文版本，只有这里持有：提交新正文（show 的 commit）和退场（revoke、stop）时加一；图片口令、图片回调、查找都引用它。读取代次是 token
   const paintMode = () => {
@@ -190,9 +206,10 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   function setMode(next) {
     const before = modes.state().mode;
     if (path === null || !modes.select(next)) return;
+    webRefused = false;
     paintMode();
     onMode();
-    if (modes.state().group === 'rich' && lastResult) {
+    if (next !== 'web' && modes.state().group !== 'model' && lastResult) {
       const prevStale = stale;
       try { show(lastResult, richFiles ?? undefined); } catch (error) { modes.select(before); paintMode(); setStale(error.message); return; } // 渲染失败：模式回到和画面一致
       if (prevStale !== null) setStale(prevStale);
@@ -210,9 +227,15 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     player.pause?.(); player.removeAttribute('src'); player.load?.();
     player = null;
   };
+  let webTimer = null; // 等网页 load 的计时器
+  const stopWeb = () => {
+    clearTimeout(webTimer);
+    body.classList.remove('web');
+  };
   // retire 为假：show 的挂载，版本等挂载成功、提交时再加；其余调用（退场、换成别的画面）立即加。
-  const revoke = (retire = true) => { if (retire) bodyVersion++; code = null; stopMedia(); viewer?.dispose(); viewer = null; inspectSlot.replaceChildren(); inspectSlot.hidden = true; if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null; };
-  const codaAction = () => (canOpenInCoda(path) ? { label: '用 Coda 预览', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
+  const revoke = (retire = true) => { if (retire) bodyVersion++; code = null; stopWeb(); stopMedia(); picture?.dispose(); picture = null; viewer?.dispose(); viewer = null; inspectSlot.replaceChildren(); inspectSlot.hidden = true; if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null; };
+  const codaAction = () => (canOpenInCoda(path) ? { label: '用 Coda 打开', run: () => openInCoda(path) } : null); // 不预览的提示里给出路：交给 Coda 打开
+  const codaHint = size => (canOpenInCoda(path) && tooBigToGuess(path, size) ? 'Coda 要读完整个文件才知道能不能打开。' : unpreviewableHint);
   const notice = (title, detail, action, hint = null) => body.replaceChildren(h('div', { class: 'empty' },
     h('p', {}, title), detail ? h('p', { class: 'secondary' }, detail) : null, hint ? h('p', { class: 'secondary' }, hint) : null,
     action ? h('button', { class: 'link', onclick: action.run }, action.label) : null));
@@ -228,13 +251,14 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     const commit = (note, pending = null, gutter = null, hover = '') => {
       bodyVersion++;
       lastResult = result;
-      setTextShown(isText);
+      setTextShown(isText, result.size);
       pendingFind = pending;
       gutterEl = gutter;
       if (!isText) find.close(); // 图片、二进制不能查找；源码和富文本预览都能
       shown = { size: result.size, mtimeMs: result.mtimeMs, bytes: result.bytes };
       // 元信息：目录 · 行数 · 大小；根目录下的文件没有目录，非文本没有行数。修改时间放进 title。
-      setMeta([dir, lines, formatSize(result.size), note].filter(Boolean).join(' · '), [title, hover].filter(Boolean).join('\n'));
+      // 「网页打不开」放最前：窄屏上这一行会截断，排在后面就看不到了。
+      setMeta([webRefused ? '网页打不开，改看阅读版' : '', dir, lines, formatSize(result.size), note].filter(Boolean).join(' · '), [title, hover].filter(Boolean).join('\n'));
     };
     // 有长行：上色按它判断，查找也用同一个结果（不再扫一遍正文）：长行里注册高亮会让浏览器同步重画整行（源码和富文本里不折行的代码块都一样），所以只计数、导航、滚动。
     const longLine = isText && hasLongLine(result.text);
@@ -292,7 +316,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     } else {
       const big = result.kind === ContentKind.IMAGE ? `图片超过 ${formatSize(IMAGE_LIMIT)}，不预览。` : '二进制文件，不预览。';
       revoke(false);
-      notice(big, [formatSize(result.size), modified(result.mtimeMs)].filter(Boolean).join('，'), codaAction(), unpreviewableHint);
+      notice(big, [formatSize(result.size), modified(result.mtimeMs)].filter(Boolean).join('，'), codaAction(), codaHint(result.size));
       commit('');
     }
   }
@@ -343,7 +367,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
   const setMetaText = (text, title) => { metaText = text; metaTitle = title; paintMeta(); }; // 只换文字（时长到了），不清更新失败和文件已变化的提示
   const unplayable = (size, mtimeMs, title, action = codaAction()) => {
     stopMedia();
-    notice(title, [formatSize(size), modified(mtimeMs)].filter(Boolean).join('，'), action, unpreviewableHint);
+    notice(title, [formatSize(size), modified(mtimeMs)].filter(Boolean).join('，'), action, codaHint(size));
   };
 
   // 图片和音视频：地址由来源给，元素自己按需取，不经分块读取（第 20 节）。
@@ -380,6 +404,22 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     } });
   }
 
+  // 标签里的图片：每次都重读（大小一样也可能变了），新的解好了才换掉旧的，倍数和位置由它接着。
+  async function loadPicture({ files, size, mtimeMs }, mark) {
+    picture ??= mountImage({ body, head: inspectSlot, path });
+    setMetaText('读取中…', modified(mtimeMs));
+    const drawn = await picture.load({ address: files.url(path), bytes: size, read: signal => source.blob(path, signal) });
+    if (!mark()) return;
+    shown = { size, mtimeMs };
+    if (!drawn) {
+      revoke();
+      notice('这张图片显示不出来', null, { label: '重试', run: () => load(false) }, unpreviewableHint);
+    }
+    const pixels = drawn && !drawn.vector ? `${drawn.width} × ${drawn.height}` : '';
+    setMeta(line([pixels, ...mediaMeta(size)]), modified(mtimeMs));
+    settle(true);
+  }
+
   // 媒体文件（按扩展名）：返回 true 表示已经处理（显示、提示或已作废），false 表示这个文件走分块读取（宿主没有流式服务时的图片和模型，模型选了看文本时）。
   // 刷新不打断播放：音视频和模型变了只在元信息行提示「文件已变化」，点「重载」才换（swapChanged 的直接换，那里的刷新都是用户自己点的）；图片和提示页变了直接换。
   async function loadMedia({ kind, preview }, silent, mark) {
@@ -388,6 +428,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     if (!mark()) return true;
     const { files, size, mtimeMs } = granted;
     if (files === null && preview && (kind === 'image' || kind === 'model')) return false;
+    if (kind === 'image' && mountImage) { await loadPicture(granted, mark); return true; }
     if (silent && shown) {
       if (shown.size === size && shown.mtimeMs === mtimeMs) { changed = false; setStale(null); settle(true); return true; }
       if (!swapChanged && ((player && kind !== 'image') || (viewer && kind === 'model'))) { changed = true; paintMeta(); return true; }
@@ -411,11 +452,47 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     return true;
   }
 
+  // 「网页」：先读开头一段（文件在不在、多大、声明的深浅），再要地址放进框里。没有正文，位置和查找都没有。
+  async function loadWeb(silent, mark) {
+    setTextShown(false); find.close(); pendingFind = null;
+    const { data, size, mtimeMs } = await source.read(path, 0);
+    if (!mark()) return;
+    let url;
+    try { ({ url } = await embed()); } catch {
+      if (!mark()) return;
+      modes.select('preview');
+      webRefused = true;
+      paintMode();
+      await load(false);
+      return onMode();
+    }
+    if (!mark()) return;
+    revoke();
+    shown = { size, mtimeMs };
+    setMeta('读取中…');
+    const frame = h('iframe', { class: `web ${backingOf(atob(data))}`, title: path }); // 声明都是 ASCII，按字节看就行
+    // load 只当「出来了」用（可能来不止一次）；它只改平时的文字，不动「更新失败」。
+    const version = bodyVersion;
+    frame.addEventListener('load', () => {
+      if (bodyVersion !== version) return;
+      clearTimeout(webTimer);
+      slow = false;
+      setMetaText(line(mediaMeta(size)), modified(mtimeMs));
+    });
+    webTimer = setTimeout(() => { slow = true; paintMeta(); }, WEB_TIMEOUT_MS);
+    frame.src = url;
+    body.classList.add('web');
+    body.replaceChildren(frame);
+    settle(true);
+  }
+
   // silent：刷新。没变化不重画；变了就换内容，并尽量留在原来的滚动位置；有待恢复的位置时用它。
   async function load(silent) {
     const mine = ++token, mark = () => mine === token;
+    picture?.cancel();
     if (!silent) { shown = null; modes.reload(); clearMarkdownState(); setTextShown(false); find.clearContent(); setMeta('读取中…'); revoke(); body.replaceChildren(); }
     try {
+      if (modes.state().mode === 'web') return await loadWeb(silent, mark);
       const kind = source.media && mediaOf(path);
       if (kind && await loadMedia(kind, silent, mark)) return;
       const result = await readFile(offset => source.read(path, offset), {
@@ -448,7 +525,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
       if (next !== path) find.close(); // 换了文件就关查找，不靠调用方先 stop()
       opens++;
       markLine = line;
-      if (next !== path) { modes.open(openCategoryOf(next), mode); lastResult = null; richFiles = null; paintMode(); } // 换了文件：重置模式与缓存
+      if (next !== path) { modes.open(openCategoryOf(next), mode, embed !== null); lastResult = null; richFiles = null; webRefused = false; paintMode(); } // 换了文件：重置模式与缓存
       path = next;
       const base = next.split('/').pop();
       name.textContent = base;
@@ -461,9 +538,10 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     copyPath,
     refresh() { return path === null ? undefined : load(true); },
     // 前一次的位置还没用上（第一次还没读完、上次没读到）就接着等那一次。
-    reopen() {
+    // line：这次要去的行号。「网页」里没有正文，直接换到源码读，不先重新加载网页（里面的脚本会再跑一遍）。
+    reopen(line = null) {
       const used = carry?.used ?? carryFor(null);
-      load(true);
+      if (line !== null && modes.state().mode === 'web') setMode('source'); else if (!picture?.direct) load(true); // 再下一份停不下前一份
       return used;
     },
     // 内容的来源变了（根目录换了位置）：旧正文不能留，也不能按元数据判断「没变」。
@@ -487,6 +565,7 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     toLine(line) {
       held = null;
       markLine = line;
+      if (modes.state().mode === 'web') return; // 读正文的时候人自己换回了「网页」：听后来的
       if (openCategoryOf(path) === OpenCategory.HTML) setMode('source');
       drawMark();
       place(openCategoryOf(path) === OpenCategory.MARKDOWN ? { top: 0, left: 0 } : { line });

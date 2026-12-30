@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { activate } from '../main.mjs';
-import { DrawnBy, OpenWith, TAB_TABLE, TAB_VIEWERS, canOpenInCoda, defaultOpenWith, tabViewersOf } from '../view/protocol.mjs';
+import { TAB_VIEWERS, isKnown, mediaOf } from '../view/protocol.mjs';
 import { fakeCoda, flush } from './support/fake.mjs';
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 // 发布以后后缀不能换视图（换了，选过我们的人会掉回内置预览）：这张对照写死，改动要有意。
 const PINNED = {
-  'tab-markdown': ['md', 'markdown', 'mdx'],
+  'tab-markdown': ['md', 'markdown', 'mdx', 'html', 'htm', 'xhtml'],
   'tab-media': ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'aiff', 'aif', 'caf', 'mp4', 'm4v', 'mov', 'webm'],
-  'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf'],
+  'tab-model': ['glb', 'gltf', 'stl', 'obj', 'ply', '3mf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'heic', 'heif', 'bmp', 'tif', 'tiff'],
   'tab-text-1': ['txt', 'text', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml', 'plist', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx'],
   'tab-text-2': ['ts', 'tsx', 'mts', 'cts', 'py', 'pyw', 'pyi', 'go', 'rs', 'swift', 'java', 'kt', 'kts', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh'],
   'tab-text-3': ['m', 'mm', 'cs', 'php', 'rb', 'erb', 'lua', 'r', 'pl', 'pm', 'dart', 'scala', 'vue', 'sh', 'bash', 'zsh', 'fish', 'mk', 'dockerfile', 'diff'],
@@ -27,32 +27,15 @@ test('后缀到视图的对照和写死的一致；一个后缀只在一个视�
   for (const extensions of Object.values(TAB_VIEWERS)) assert.ok(extensions.length <= 20);
 });
 
-test('表里的后缀都能交给 Coda', () => {
-  for (const extension of TAB_TABLE.flatMap(row => row.extensions)) assert.ok(canOpenInCoda(`a.${extension}`), extension);
+test('表里的后缀都认得', () => {
+  for (const extension of Object.values(TAB_VIEWERS).flat()) assert.ok(isKnown(`a.${extension}`), extension);
 });
 
-test('HTML 不登记（标签里由 Coda 画），默认仍进标签', () => {
-  for (const name of ['a.html', 'b.htm', 'c.xhtml']) {
-    assert.equal(defaultOpenWith(name), OpenWith.CODA, name);
-    assert.ok(!Object.values(TAB_VIEWERS).flat().includes(name.slice(2)), name);
-  }
+test('登记了的图片后缀，mediaOf 都认作图片', () => {
+  const images = 'png jpg jpeg gif webp svg avif heic heif bmp tif tiff'.split(' ');
+  assert.deepEqual(Object.values(TAB_VIEWERS).flat().filter(extension => mediaOf(`a.${extension}`)?.kind === 'image'), images);
+  for (const extension of images) assert.equal(mediaOf(`a.${extension.toUpperCase()}`)?.kind, 'image', extension);
 });
-
-// 改表里一行「由谁画」，登记和默认一起跟着变；别的行不动。
-for (const [title, drawnBy, registered, way] of [
-  ['我们画：登记，默认进标签', DrawnBy.OURS, true, OpenWith.CODA],
-  ['Coda 画：不登记，默认仍进标签', DrawnBy.CODA, false, OpenWith.CODA],
-  ['退回页内：不登记，默认在页内', DrawnBy.PAGE, false, OpenWith.INLINE],
-]) {
-  test(title, () => {
-    const table = TAB_TABLE.map(row => (row.view === 'tab-html' ? { ...row, drawnBy } : row));
-    const viewers = tabViewersOf(table);
-    assert.equal('tab-html' in viewers, registered);
-    assert.equal(defaultOpenWith('a.HTML', table), way);
-    assert.deepEqual(viewers['tab-markdown'], PINNED['tab-markdown']);
-    assert.equal(defaultOpenWith('a.md', table), OpenWith.CODA);
-  });
-}
 
 test('清单里的视图、查看器和那张表一致，engines.coda 够登记查看器', () => {
   assert.deepEqual(Object.fromEntries(manifest.contributes.fileViewers.map(({ view, extensions }) => [view, extensions])), TAB_VIEWERS);

@@ -138,7 +138,7 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
       if (service.on) token ??= media.grant(root);
       return { token, size: info.size, mtimeMs: info.mtimeMs }; // token 为 null：没有流式服务，页面退回分块读取
     },
-    [Type.ADDRESS]: async (message, { root }) => ({ path: await resolveFile(root, message.path, s.listing) }),
+    [Type.ADDRESS]: (message, { root }) => resolveFile(root, message.path, s.listing),
     async [Type.ADD_TEXT](message, { generation }) {
       if (!s.session) throw fail(ErrorCode.NO_ROOT, '没有会话');
       return await addText(coda, s.session, message, { valid: () => !stale(generation), signal: s.abort.signal }) ? {} : null;

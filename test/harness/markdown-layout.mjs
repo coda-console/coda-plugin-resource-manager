@@ -1,13 +1,12 @@
 // 开发用：无头 Chrome（不是 WKWebView）量 Markdown 预览的真实布局，不是产品代码。自己起 harness 服务和临时目录，用完删掉。
 // 量的是：宽窗口下 .md 的宽度等于预览正文区的宽度（Mac 窗口、Mac 侧栏、iPhone），iPhone 底部安全区只留一份，
-// iPhone 上 Markdown 代码块和代码预览同一字号，不预览提示里有「用 Coda 预览」。
+// iPhone 上 Markdown 代码块和代码预览同一字号，不预览提示里有「用 Coda 打开」。
 // 用法：node test/harness/markdown-layout.mjs [Chrome 的路径]；任何一条不符，退出码非 0。
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inPage } from '../support/fake.mjs';
 
 const chromePath = process.argv[2] ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const DEBUG_PORT = 9335;
@@ -39,9 +38,8 @@ try {
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise(resolve => ws.addEventListener('open', resolve));
   ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } });
-  // 侧栏里要在页内看预览：每页载入前先存好「资源管理器」的选择。
+  // 侧栏里要在页内看预览：harness 的 coda.open 拒绝文件地址，页面退回页内。
   await send('Page.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('harness-state:files', ${JSON.stringify(JSON.stringify(inPage()))})` });
 
   const go = async (view, width, height, platform, query, safe = '0,0,0,0') => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: platform === 'ios' });
@@ -94,7 +92,7 @@ try {
   // 3. 不预览提示里的按钮
   await go('file', 760, 560, 'mac', 'session=A&path=report.pdf');
   await until(`document.querySelector('.empty')`, '提示出现');
-  check('Mac 独立窗口：「二进制文件，不预览」下有「用 Coda 预览」', await evaluate(`document.querySelector('.empty').textContent.includes('二进制文件，不预览') && [...document.querySelectorAll('.empty button.link')].some(b => b.textContent === '用 Coda 预览')`));
+  check('Mac 独立窗口：「二进制文件，不预览」下有「用 Coda 打开」', await evaluate(`document.querySelector('.empty').textContent.includes('二进制文件，不预览') && [...document.querySelectorAll('.empty button.link')].some(b => b.textContent === '用 Coda 打开')`));
 } catch (error) {
   console.error(error);
   failed++;

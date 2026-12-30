@@ -67,7 +67,12 @@ export class Element extends Emitter {
   removeAttribute(name) { this.attributes.delete(name); }
   // 音视频和图片的 src：同浏览器，属性和属性值是同一个。
   get src() { return this.attributes.get('src') ?? ''; }
-  set src(value) { this.attributes.set('src', String(value)); }
+  set src(value) {
+    this.attributes.set('src', String(value));
+    if (this.tagName === 'IMG') globalThis.fakeImage?.(this); // 图片要不要加载出来、多大，由测试定
+  }
+  decode() { return Promise.resolve(); }
+  getContext() { return globalThis.fakeCanvas?.() ?? null; }
 
   // 焦点：和浏览器一样，聚焦的元素被摘掉后 activeElement 回到没有。
   focus() { if (!this.inert) globalThis.document.activeElement = this; }

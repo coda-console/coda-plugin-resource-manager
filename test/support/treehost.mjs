@@ -5,14 +5,15 @@
 // host.requests(type) 等微任务把消息投出去，再取发出的这种请求；host.answer(请求, 回答内容) 按请求的类型回答，回答内容可以是 { error }。
 import { ReplyOf } from '../../view/protocol.mjs';
 import { loadApp } from './dom.mjs';
-import { flush, inPage } from './fake.mjs';
+import { flush, refusingFiles } from './fake.mjs';
 
 export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 'b.txt'] }, state, coda = {}, back = false, motion = null } = {}) {
   try { t.mock.timers.enable({ apis: ['setTimeout'] }); } catch { /* 同一个用例里的第二个页面（重建）：已经启用了 */ }
   const sent = [], calls = { open: [], copy: [], back: [] }, events = {};
   // missing：这些目录 list 回答 not_found；held：这些目录的 list 先扣住，测试自己用 host.answer 回答，扣住的请求在 host.heldLists 里。
-  const host = { sent, calls, events, listing, failing: new Set(), files: {}, autoRead: false, service: true, kinds: {}, failRead: null, holdReads: false, heldReads: [], missing: new Set(), held: new Set(), heldLists: [], generation: 0, openResult: undefined, lists: () => sent.filter(m => m.type === 'list') };
+  const host = { sent, calls, events, listing, failing: new Set(), files: {}, autoRead: false, service: true, kinds: {}, failRead: null, holdReads: false, heldReads: [], missing: new Set(), held: new Set(), heldLists: [], generation: 0, openResult: undefined, takeFiles: false, lists: () => sent.filter(m => m.type === 'list') };
   let page;
+  const record = target => { calls.open.push(target); return host.openResult?.(); }, refuse = refusingFiles(record);
   // read：默认不回答（测试自己用 host.answer）；host.autoRead 时自动回答，host.files 里有的路径给正文（默认 'x'），host.holdReads 时先扣住，用 host.release 回答。
   const answerRead = request => {
     if (request.generation !== host.generation) return;
@@ -28,11 +29,10 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
     if (host.failRead) return page.post({ ...base, error: host.failRead });
     page.post({ ...base, token: host.service ? 'tok' : null, size: Buffer.byteLength(host.files[request.path] ?? 'x'), mtimeMs: 1 });
   };
-  // address：host.autoRead 时自动回答根目录下的绝对路径。
+  // address：总是回答根目录下的绝对路径（点开文件要先过这一步，和读不读正文无关）。
   const answerAddress = request => {
     if (request.generation !== host.generation) return;
     const base = { type: 'addressed', generation: request.generation, requestId: request.requestId };
-    if (host.failRead) return page.post({ ...base, error: host.failRead });
     page.post({ ...base, path: `${host.root}/${request.path}` });
   };
   const answer = request => {
@@ -46,13 +46,14 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
   };
   page = await loadApp(t, {
     platform,
-    postMessage: message => { sent.push(message); if (message.type === 'list') queueMicrotask(() => answer(message)); else if (message.type === 'read' && host.autoRead) queueMicrotask(() => answerRead(message)); else if (message.type === 'media' && host.autoRead) queueMicrotask(() => answerMedia(message)); else if (message.type === 'address' && host.autoRead) queueMicrotask(() => answerAddress(message)); },
+    postMessage: message => { sent.push(message); if (message.type === 'list') queueMicrotask(() => answer(message)); else if (message.type === 'read' && host.autoRead) queueMicrotask(() => answerRead(message)); else if (message.type === 'media' && host.autoRead) queueMicrotask(() => answerMedia(message)); else if (message.type === 'address') queueMicrotask(() => answerAddress(message)); },
     on: (name, fn) => { events[name] = fn; },
     ...(back ? { back: titles => calls.back.push(titles) } : {}),
     copy: text => calls.copy.push(text),
-    getState: () => inPage(state),
+    getState: () => state,
     setState: () => {},
-    open: args => { calls.open.push(args); return host.openResult?.(); },
+    // 文件地址默认拒绝（页面退回页内）；host.takeFiles 置真以后和别的目标一样记进 calls.open。
+    open: target => (host.takeFiles ? record(target) : refuse(target)),
     close: () => { calls.close = (calls.close ?? 0) + 1; },
     ...coda,
   }, { motion });

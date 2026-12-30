@@ -2,9 +2,9 @@
   "id": "resource-manager",
   "name": "@coda-console/resource-manager",
   "displayName": "资源管理器",
-  "description": "浏览会话目录，预览文本、图片、音视频与 3D 模型",
+  "description": "浏览会话目录，预览文本、网页、图片、音视频与 3D 模型",
   "icon": { "symbol": "folder.fill", "color": "blue" },
-  "version": "0.12.1",
+  "version": "0.13.0",
   "categories": ["工作流程"],
   "license": "MIT",
   "repository": {
@@ -37,9 +37,9 @@
       { "id": "tab-text-4", "title": "资源管理器", "entry": "view/tab.html", "frame": "canvas" }
     ],
     "fileViewers": [
-      { "view": "tab-markdown", "extensions": ["md", "markdown", "mdx"] },
+      { "view": "tab-markdown", "extensions": ["md", "markdown", "mdx", "html", "htm", "xhtml"] },
       { "view": "tab-media", "extensions": ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "m4v", "mov", "webm"] },
-      { "view": "tab-model", "extensions": ["glb", "gltf", "stl", "obj", "ply", "3mf"] },
+      { "view": "tab-model", "extensions": ["glb", "gltf", "stl", "obj", "ply", "3mf", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "heic", "heif", "bmp", "tif", "tiff"] },
       { "view": "tab-text-1", "extensions": ["txt", "text", "csv", "tsv", "json", "jsonc", "json5", "yaml", "yml", "xml", "plist", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx"] },
       { "view": "tab-text-2", "extensions": ["ts", "tsx", "mts", "cts", "py", "pyw", "pyi", "go", "rs", "swift", "java", "kt", "kts", "c", "h", "cc", "cpp", "cxx", "hpp", "hh"] },
       { "view": "tab-text-3", "extensions": ["m", "mm", "cs", "php", "rb", "erb", "lua", "r", "pl", "pm", "dart", "scala", "vue", "sh", "bash", "zsh", "fish", "mk", "dockerfile", "diff"] },

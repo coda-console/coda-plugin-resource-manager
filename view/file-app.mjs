@@ -13,7 +13,7 @@ import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { pageSource } from './source.mjs';
 import { mountPress } from './press.mjs';
-import { RootState, Type, canOpenInCoda, fileUrl } from './protocol.mjs';
+import { RootState, Type, fileUrl } from './protocol.mjs';
 
 const coda = window.coda;
 const $ = id => document.getElementById(id);
@@ -66,7 +66,7 @@ const preview = mountPreview($('preview'), {
       () => { if (want.session === mine) hint.show('没能复制邮箱'); },
     );
   },
-  canOpenInCoda: path => typeof coda.open === 'function' && canOpenInCoda(path),
+  canOpenInCoda: () => typeof coda.open === 'function',
   openInCoda: path => { if (external.request({ path })) hint.hide(); }, // 收掉上一次的失败提示；还在打开同一个文件时不动它的「正在打开」
   openRelative: relPath => {
     const mine = want.session;

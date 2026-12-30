@@ -1,4 +1,4 @@
-// 0.9.x 审查后的界面小修：「不预览」提示里的「用 Coda 预览」、Markdown 预览里的查找、取图片口令失败时沿用旧口令、样式规则。
+// 0.9.x 审查后的界面小修：「不预览」提示里的「用 Coda 打开」、Markdown 预览里的查找、取图片口令失败时沿用旧口令、样式规则。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -13,46 +13,47 @@ import { startPhone, startSearch } from './support/searchhost.mjs';
 const byTag = (root, tag) => root.find(n => n.tagName === tag.toUpperCase());
 const byClass = (root, cls) => root.find(n => n.classList?.contains(cls));
 const onDoc = (key, modifiers = {}) => { let prevented = false; document.emit({ type: 'keydown', key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers, preventDefault() { prevented = true; }, target: null }); return { get prevented() { return prevented; } }; };
-const savedInline = { v: 1, seq: 1, hidden: false, sort: 'name', view: 'list', openWith: { document: 'inline' }, sessions: {} };
-const CODA_BUTTON = '用 Coda 预览';
+const CODA_BUTTON = '用 Coda 打开';
 const codaButtons = page => page.preview.find(node => node.tagName === 'BUTTON' && node.textContent === CODA_BUTTON);
 
-// ---- 「不预览」提示里的「用 Coda 预览」 ----
+// ---- 「不预览」提示里的「用 Coda 打开」 ----
 
 test('Mac 侧栏：文档类被切成页内后，「二进制文件，不预览」提示里有按钮，点了交给 Coda', async t => {
-  const ctx = await startSearch(t, { listing: { '': ['report.pdf', 'blob.dat'] }, state: savedInline });
+  const ctx = await startSearch(t, { listing: { '': ['report.pdf', 'blob.dat'] } });
   Object.assign(ctx.host, { autoRead: true, files: { 'report.pdf': '%PDF', 'blob.dat': 'BIN' }, kinds: { 'report.pdf': 'binary', 'blob.dat': 'binary' } });
   const open = async name => { const row = ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes(name))[0]; row.dispatch('click'); row.dispatch('dblclick'); await flush(); };
 
   await open('blob.dat');
   assert.match(ctx.page.preview.textContent, /二进制文件，不预览。/);
-  assert.equal(codaButtons(ctx.page).length, 0, 'Coda 不接的类型没有按钮');
+  assert.equal(codaButtons(ctx.page).length, 1, '什么类型都有按钮');
   ctx.page.preview.find(node => node.getAttribute('aria-label') === '返回')[0].dispatch('click');
   await flush();
 
   await open('report.pdf');
   assert.match(ctx.page.preview.textContent, /二进制文件，不预览。/);
   const [button] = codaButtons(ctx.page);
-  assert.ok(button, '提示里有「用 Coda 预览」');
+  assert.ok(button, '提示里有「用 Coda 打开」');
   assert.equal(button.className, 'link', '复用已有的 button.link');
+  ctx.host.takeFiles = true;
   button.dispatch('click');
   await flush();
-  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf'], '和行菜单的同名项一样：把文件地址交给 coda.open');
+  assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf'], '把文件地址交给 coda.open');
 });
 
-test('iPhone：不预览的提示里同样有「用 Coda 预览」', async t => {
-  const ctx = await startPhone(t, { listing: { '': ['report.pdf'] }, state: savedInline });
+test('iPhone：不预览的提示里同样有「用 Coda 打开」', async t => {
+  const ctx = await startPhone(t, { listing: { '': ['report.pdf'] } });
   Object.assign(ctx.host, { autoRead: true, files: { 'report.pdf': '%PDF' }, kinds: { 'report.pdf': 'binary' } });
   ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes('report.pdf'))[0].dispatch('click');
   await flush();
   const [button] = codaButtons(ctx.page);
   assert.ok(button);
+  ctx.host.takeFiles = true;
   button.dispatch('click');
   await flush();
   assert.deepEqual(ctx.host.calls.open, ['file:///A/report.pdf']);
 });
 
-test('Mac 独立窗口：不预览的提示里有按钮，点了取地址后交给 coda.open；不能交给 Coda 的类型没有按钮', async t => {
+test('Mac 独立窗口：不预览的提示里有按钮，点了取地址后交给 coda.open；二进制也有按钮', async t => {
   const opened = [];
   const ctx = await start(t, { path: 'report.pdf', files: { 'report.pdf': { kind: 'binary', text: '%PDF' }, 'blob.dat': { kind: 'binary', text: 'BIN' } }, coda: { open: url => { opened.push(url); return Promise.resolve(); } } });
   const [button] = codaButtons(ctx.page);
@@ -64,7 +65,7 @@ test('Mac 独立窗口：不预览的提示里有按钮，点了取地址后交�
 
   const bin = await start(t, { path: 'blob.dat', files: { 'blob.dat': { kind: 'binary', text: 'BIN' } }, coda: { open: () => Promise.resolve() } });
   assert.match(bin.page.preview.textContent, /二进制文件，不预览。/);
-  assert.equal(codaButtons(bin.page).length, 0);
+  assert.equal(codaButtons(bin.page).length, 1);
 });
 
 // 独立窗口和资源页共用 external.mjs 的串行与作废：连点只开一次，换会话、根目录、文件时旧请求作废。
@@ -75,7 +76,7 @@ const windowWithPdfs = async (t, opened) => {
 };
 const releaseAll = async host => { while (host.heldAddresses.length > 0) host.releaseAddress(host.heldAddresses.shift()); await flush(); };
 
-test('Mac 独立窗口：连点两次「用 Coda 预览」只打开一次', async t => {
+test('Mac 独立窗口：连点两次「用 Coda 打开」只打开一次', async t => {
   const opened = [];
   const { page, host } = await windowWithPdfs(t, opened);
   const [button] = codaButtons(page);
@@ -140,7 +141,7 @@ test('Mac 独立窗口：宿主没有流式服务也照样能交给 Coda（地�
   assert.deepEqual(opened, ['file:///A/a.pdf']);
 });
 
-// ---- 预览关闭后，它发起的「用 Coda 预览」作废：之后失败也不能把预览弹回来 ----
+// ---- 预览关闭后，它发起的「用 Coda 打开」作废：之后失败也不能把预览弹回来 ----
 
 async function failingOpen(ctx, name) {
   Object.assign(ctx.host, { autoRead: true, files: { [name]: '%PDF' }, kinds: { [name]: 'binary' } });
@@ -150,14 +151,15 @@ async function failingOpen(ctx, name) {
   ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes(name))[0].dispatch('click');
   await flush();
   assert.equal(visible(ctx.page.preview), true);
+  ctx.host.takeFiles = true;
   codaButtons(ctx.page)[0].dispatch('click');
   await flush();
   assert.equal(ctx.host.calls.open.length, 1, 'coda.open 已经在途');
   return fail;
 }
 
-test('Mac 侧栏：点了「用 Coda 预览」后关掉预览，迟到的失败不会让预览重新弹出', async t => {
-  const ctx = await startSearch(t, { listing: { '': ['report.pdf'] }, state: savedInline });
+test('Mac 侧栏：点了「用 Coda 打开」后关掉预览，迟到的失败不会让预览重新弹出', async t => {
+  const ctx = await startSearch(t, { listing: { '': ['report.pdf'] } });
   const fail = await failingOpen(ctx, 'report.pdf');
   ctx.page.preview.find(node => node.getAttribute('aria-label') === '返回')[0].dispatch('click');
   await flush();
@@ -168,8 +170,8 @@ test('Mac 侧栏：点了「用 Coda 预览」后关掉预览，迟到的失败�
   assert.equal(visible(ctx.page.tree), true);
 });
 
-test('iPhone：点了「用 Coda 预览」后原生返回关掉预览，迟到的失败不会让预览重新弹出', async t => {
-  const ctx = await startPhone(t, { listing: { '': ['report.pdf'] }, state: savedInline });
+test('iPhone：点了「用 Coda 打开」后原生返回关掉预览，迟到的失败不会让预览重新弹出', async t => {
+  const ctx = await startPhone(t, { listing: { '': ['report.pdf'] } });
   const fail = await failingOpen(ctx, 'report.pdf');
   ctx.host.back(1);
   await flush();
@@ -180,7 +182,7 @@ test('iPhone：点了「用 Coda 预览」后原生返回关掉预览，迟到�
 });
 
 test('Mac 侧栏：不关预览时失败照旧退回页内预览（预览仍在）', async t => {
-  const ctx = await startSearch(t, { listing: { '': ['report.pdf'] }, state: savedInline });
+  const ctx = await startSearch(t, { listing: { '': ['report.pdf'] } });
   const fail = await failingOpen(ctx, 'report.pdf');
   fail(new Error('不支持'));
   await flush();

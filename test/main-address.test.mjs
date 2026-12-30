@@ -92,3 +92,12 @@ test('核对途中工作目录换了：回 no_root，不带旧目录的路径', 
   assert.deepEqual([reply.error?.code, reply.path], ['no_root', undefined]);
   assert.equal((await address(view, 'a.txt')).path, join(other, 'a.txt'), '之后按新的工作目录回');
 });
+
+test('回大小：普通文件是它自己的字节数，指到里面的链接回目标的', async t => {
+  const { root } = await repo(t);
+  await writeFile(join(root, 'data.bin'), 'x'.repeat(1234));
+  await symlink('data.bin', join(root, 'short'));
+  const view = await started(fakeCoda({ S: checkoutOf(root) }));
+  assert.equal((await address(view, 'data.bin')).size, 1234);
+  assert.equal((await address(view, 'short')).size, 1234);
+});

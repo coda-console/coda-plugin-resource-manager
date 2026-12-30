@@ -81,6 +81,35 @@ test('modes：select 只认当前可用组里的模式，返回有没有变；bu
   assert.deepEqual(modes.buttons(), [{ value: '3d', label: '3D', pressed: true }, { value: 'text', label: '文本', pressed: false }]);
 });
 
+test('modes：能照网页显示的 HTML 是「网页／阅读／源码」，打开就能切，默认「网页」；别的照旧', () => {
+  const modes = createModes();
+  modes.open(OpenCategory.HTML, null, true);
+  assert.deepEqual(modes.state(), { group: 'web', mode: 'web', available: true });
+  assert.deepEqual(modes.buttons(), [{ value: 'web', label: '网页', pressed: true }, { value: 'preview', label: '阅读', pressed: false }, { value: 'source', label: '源码', pressed: false }]);
+  assert.equal(modes.isRichPreview(), false);
+  assert.equal(modes.select('preview'), true);
+  assert.equal(modes.isRichPreview(), true);
+  modes.select('source'); modes.select('web');
+  assert.equal(modes.state().mode, 'web');
+  modes.open(OpenCategory.HTML); // 没有 coda.embed、.xhtml
+  assert.deepEqual(modes.state(), { group: 'rich', mode: 'preview', available: false });
+  modes.open(OpenCategory.MARKDOWN, null, true);
+  assert.equal(modes.state().group, 'rich');
+});
+
+test('modes：网页那一组记住的看法能恢复；重载、重试、读到的内容都不改它', () => {
+  const modes = createModes();
+  for (const preferred of ['web', 'preview', 'source']) {
+    modes.open(OpenCategory.HTML, preferred, true);
+    modes.reload(); modes.content(false); modes.content(true); modes.refresh();
+    assert.deepEqual(modes.state(), { group: 'web', mode: preferred, available: true });
+  }
+  modes.open(OpenCategory.HTML, 'text', true);
+  assert.equal(modes.state().mode, 'web', '别的组的值不认');
+  modes.open(OpenCategory.HTML, 'web'); modes.content(true);
+  assert.equal(modes.state().mode, 'preview', '上次看的是「网页」，这次没有它');
+});
+
 async function mounted(t, files) {
   await open(t, { path: 'x.txt', files: {} }); // 只为装好假 DOM 的全局
   const host = { files, holdRead: {}, holdMedia: null }, models = [];

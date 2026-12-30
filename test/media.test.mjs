@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import { createMedia } from '../lib/media.mjs';
-import { OpenCategory, canOpenInCoda, mediaOf, openCategoryOf, servedType } from '../view/protocol.mjs';
+import { OpenCategory, isKnown, mediaOf, openCategoryOf, servedType } from '../view/protocol.mjs';
 import { tempDir } from './support/fake.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -192,7 +192,7 @@ test('跨源：所有响应（含 304、416 和各种错误）带 Access-Control
   assert.equal((await get('a.mp3', { method: 'POST' })).res.status, 405);
 });
 
-test('打开偏好类别归类：SVG 单独一类，别的图片归图片', () => {
+test('按扩展名归类：SVG 和别的图片一样归图片', () => {
   for (const ext of ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pages', 'numbers', 'key']) {
     assert.equal(openCategoryOf(`docs/file.${ext}`), OpenCategory.DOCUMENT, ext);
     assert.equal(openCategoryOf(`docs/FILE.${ext.toUpperCase()}`), OpenCategory.DOCUMENT, ext.toUpperCase());
@@ -210,7 +210,7 @@ test('打开偏好类别归类：SVG 单独一类，别的图片归图片', () =
   }
   for (const name of ['a.png', 'a.JPG', 'a.heic']) assert.equal(openCategoryOf(name), OpenCategory.IMAGE, name);
   for (const name of ['a.svg', 'dir/Logo.SVG']) {
-    assert.equal(openCategoryOf(name), OpenCategory.SVG, name);
+    assert.equal(openCategoryOf(name), OpenCategory.IMAGE, name);
     assert.equal(mediaOf(name)?.kind, 'image', `${name} 页内仍当图片显示`);
   }
   assert.equal(openCategoryOf('a.mp3'), OpenCategory.AUDIO);
@@ -221,14 +221,10 @@ test('打开偏好类别归类：SVG 单独一类，别的图片归图片', () =
   }
 });
 
-test('canOpenInCoda：只排除 .bin；.ts、.mts、.plist、.3mf 和别的能放的媒体、文档、按名字认得的文本都行', () => {
-  for (const name of ['a.bin', 'dir/A.BIN', '.env.bin']) assert.equal(canOpenInCoda(name), false, name);
-  for (const ext of ['ts', 'mts', 'plist', '3mf']) {
-    for (const name of [`a.${ext}`, `dir/A.${ext.toUpperCase()}`, `.env.${ext}`]) assert.equal(canOpenInCoda(name), true, name);
-  }
-  for (const name of ['a.tsx', 'a.cts', 'a.js', 'a.json', 'a.mtl', 'a.xml', 'a.rtf', 'a.html', 'a.xhtml', 'a.md', 'a.pdf', 'a.docx', 'a.svg', 'a.mp3', 'a.mov', 'a.glb',
-    '.env', '.env.local', '.env.json', 'Makefile', 'Dockerfile', 'README', 'LICENSE', '.gitignore']) assert.equal(canOpenInCoda(name), true, name);
-  for (const name of ['a.zip', 'a.xyz', 'noext', 'a.mkv', 'a.avi', '.ts']) assert.equal(canOpenInCoda(name), false, name);
+test('认得的：登记表里的后缀，加上归类不是文本的；mkv、avi 放不了，和其余一样算认不出', () => {
+  for (const name of ['a.md', 'a.markdown', 'a.mdx', 'a.html', 'a.htm', 'a.xhtml', 'a.pdf', 'a.docx', 'a.xlsx', 'a.pptx', 'a.key', 'a.png', 'a.JPG', 'a.svg', 'a.heic',
+    'a.mp3', 'a.mp4', 'a.mov', 'a.glb', 'a.3mf', 'a.txt', 'a.js', 'a.ts', 'dir/A.MTS', 'a.json', 'a.mtl', 'a.plist', 'a.log', 'x.dockerfile', '.env.json']) assert.equal(isKnown(name), true, name);
+  for (const name of ['a.mkv', 'old.AVI', 'a.rtf', 'a.tf', 'a.bin', 'a.zip', 'a.xyz', 'noext', 'LICENSE', 'Makefile', 'Dockerfile', 'README', '.env', '.env.local', '.gitignore', '.ts', '.pdf']) assert.equal(isKnown(name), false, name);
 });
 
 test('服务只供应页面自己要用的：文本、Markdown、HTML、文档一律 415；图片、音视频、3D、.bin、.mtl 照常（含 Range）', async t => {
