@@ -414,3 +414,45 @@ iframe.web.dark { background: #1e1e1e; }
 .pbody.finding ::highlight(find) { background-color: color-mix(in srgb, var(--coda-accent, #0a84ff) 25%, transparent); }
 /* 当前这处：底色 50%，文字改成正文色（--coda-foreground，和 :root 一样），不显示代码着色，同系统浏览器的查找。全部匹配不改文字颜色。 */
 .pbody.finding ::highlight(find-current) { background-color: color-mix(in srgb, var(--coda-accent, #0a84ff) 50%, transparent); color: var(--coda-foreground, #1d1d1f); }
+
+/* 标签里那一页（view/tab.html，docs/design/phase-8.md 第 3 节）：没有头部。右下角一组图标，同一行左边一行小字；从下往上再是 3D 的动画控制、出错的提示。
+   这几层的位置只从下面几个量算：--dock-b 离底边多远，--dock-h 那一行多高，--under 正文底下已经让出的安全区，--lift 出错的提示和短提示的位置。 */
+.tabpage { --dock-b: 16px; --dock-h: 30px; --gap: 8px; --under: 0px; --mbar-h: calc(var(--coda-font-size, 13px) * 1.45 + 10px);
+  --base: calc(var(--dock-b) + var(--dock-h) + var(--gap)); --lift: var(--base); }
+.coda-ios .tabpage { --dock-b: max(20px, calc(var(--safe-bottom) + 8px)); --dock-h: 48px; --gap: 10px; --under: var(--safe-bottom); --mbar-h: max(44px, calc(var(--coda-font-size, 17px) * 1.45 + 10px)); }
+.tabpage:has(.mbar:not([hidden])) { --lift: calc(var(--base) + var(--mbar-h) + var(--gap)); }
+.tabpage .hint { bottom: var(--lift); }
+/* 整行的空白处不接指针，点得到下面的内容；小字也不接。 */
+.pdock { position: absolute; z-index: 1; left: 12px; right: 16px; bottom: var(--dock-b); min-height: var(--dock-h); display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.coda-ios .pdock { left: 14px; right: 14px; }
+.pinfo { flex: 0 1 auto; min-width: 0; margin-right: auto; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--coda-background, #fff) 82%, transparent); }
+.pinfo.loading { animation: pinfo-late 0s .25s backwards; } /* 很快就读完的不闪一下 */
+@keyframes pinfo-late { from { visibility: hidden; } }
+.floating:has(> .pbody:empty) .pinfo { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: max-content; max-width: calc(100% - 24px); }
+.pfloat { flex: none; display: flex; gap: 2px; padding: 2px; pointer-events: auto; border: 1px solid var(--coda-outline, var(--line)); border-radius: 9px; background: var(--coda-card, var(--coda-background, #fff)); box-shadow: var(--shadow-menu); }
+.coda-ios .pfloat { padding: 1px 4px; border-radius: 24px; }
+.pfloat:not(:has(> :not([hidden]))) { display: none; }
+.pfabs { display: flex; gap: 2px; }
+.pfloat button.icon, .pfloat .pinspect-slot { width: 26px; height: 24px; }
+.pfloat svg { display: block; width: 16px; height: 16px; }
+.coda-ios .pfloat button.icon, .coda-ios .pfloat .pinspect-slot { width: 44px; height: 44px; color: var(--coda-accent, #0a84ff); }
+.coda-ios .pfloat svg { width: 21px; height: 21px; }
+.pfloat .pinspect-slot { position: relative; display: grid; place-items: center; border-radius: var(--coda-radius, 6px); color: var(--coda-secondary, #6e6e73); }
+.pfloat .pinspect-slot:has(:focus-visible) { outline: 2px solid var(--coda-accent, #0a84ff); outline-offset: 2px; }
+.pfloat .pinspect { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; max-width: none; opacity: 0; font-size: 16px; } /* 小于 16 点时 iPhone 聚焦会放大页面 */
+.coda-mac .pfloat button.icon[aria-pressed="true"], .coda-mac .pfloat .pinspect-slot.on { color: var(--coda-accent, #0a84ff); background: var(--coda-selection, var(--hover)); }
+.coda-ios .pfloat [aria-pressed="true"] svg, .coda-ios .pfloat .pinspect-slot.on svg { border-radius: 7px; background: var(--coda-accent, #0a84ff); color: var(--coda-card, #fff); box-shadow: 0 0 0 5px var(--coda-accent, #0a84ff); }
+.palert { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: var(--lift); display: flex; align-items: center; gap: 8px; padding: 8px 12px; overflow-wrap: anywhere;
+  border: 1px solid var(--coda-outline, var(--line)); border-radius: var(--coda-radius-card, 10px); background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-orange, #b25000); box-shadow: var(--shadow-menu); }
+.palert span { flex: 1 1 auto; min-width: 0; }
+.palert button { flex: none; white-space: nowrap; }
+.coda-ios .palert { left: 14px; right: 14px; min-height: 46px; padding: 0 6px 0 14px; }
+.tabpage .mbar { left: 12px; bottom: calc(var(--base) - var(--under)); height: var(--mbar-h); max-width: calc(100% - 24px); }
+.coda-ios .tabpage .mbar { left: 14px; max-width: calc(100% - 28px); }
+.tabpage .mbar button { flex: none; white-space: nowrap; }
+.tabpage .mclip { min-width: 0; max-width: 220px; }
+/* 正文末尾的说明：看源码横向滚动时留在左边。 */
+.pnote { position: sticky; left: 0; width: max-content; max-width: 100%; margin: 0; padding: 4px 12px 8px; }
+.md + .pnote { padding-left: 16px; }
+/* 文字类的内容末尾多留一截空，最后几行滚得到图标上面。 */
+.tabpage .pbody > :is(.code, .md, .pnote):last-child { margin-bottom: calc(var(--dock-b) + var(--dock-h) - var(--under) + 4px); }

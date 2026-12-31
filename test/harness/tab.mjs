@@ -2,7 +2,8 @@
 // 自己起一个 HTTP 服务模仿 Coda 给的文件地址（GET、HEAD、单段 Range，空文件回 416，带查询参数回 404，没有修改时间，每次加载换一个地址）和页面里的 window.coda。
 // 看代码、大文本、Markdown、HTML、视频、音频、3D：行号真的滚到位、重新加载后回到原处、Mac 上的视频从内存或地址播、链接的三种结果；
 // 网页（docs/design/phase-6.md 第 5 节）：假的 coda.embed 把地址指到另一个端口上的服务（来源不同，和真的一样）：脚本跑了、旁边的样式和图片到了、框占满、看法记得住、没写底色的按声明垫底。
-// 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、头部高度不变、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
+// 图片（第 6 节）：整张在窗口里、放大时那一点不动、四角到得了、换新时不闪、透明图垫底。捏合的 gesture* 事件 Chrome 没有，这里自己派发同名事件。
+// 没有头部（docs/design/phase-8.md 第 3 节）：内容贴着页面顶、图标的尺寸和离边、几样浮着的东西两两不相交、滚到底的最后一行在图标上面、空白处点得到下面。
 // 再按 Mac（宽 560）和 iPhone（宽 390）、深浅色各截一张图，放在系统临时目录（不删）。
 // 用法：node test/harness/tab.mjs [Chrome 的路径]（也认 CHROME_PATH）；任何一条不符，退出码非 0。
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
+import { buildSkinnedAnimatedGlb } from '../support/glb.mjs';
 
 const CHROME_CANDIDATES = [
   process.argv[2],
@@ -110,6 +112,10 @@ const files = {
   'mat/cube.mtl': Buffer.from('newmtl red\nKd 0.8 0.25 0.2\n'),
   'big.log': Buffer.from(Array.from({ length: 30000 }, (_, i) => `${String(i + 1).padStart(6, '0')} 一行日志，内容内容内容内容内容内容`).join('\n')),
   'empty.txt': Buffer.alloc(0),
+  // 一行很长（横向滚得很远），末尾有一行「行太长，不高亮」。
+  'src/wide.js': Buffer.from(`const a = '${'x'.repeat(20000)}';\n`),
+  // 带 UV、两段动画（第二段名字很长）的蒙皮模型。
+  'model/rig.glb': rig(['moveTip', '名字特别特别长的一段动画'.repeat(6)]),
   // 几张高图在前、字不多：图片没到时页面短得多。
   'docs/tall.md': Buffer.from([...Array(4).fill('![高图](../tall.png)\n'), ...Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段：这一段的文字足够长，在窄屏里会折成两行，让每一段都有自己的高度。\n`)].join('\n')),
   'tall.png': png(320, 600),
@@ -138,6 +144,19 @@ const files = {
   'pic/html.svg': svg('<foreignObject width="24" height="24"><p xmlns="http://www.w3.org/1999/xhtml" style="margin:0;font-size:6px">框里的字</p></foreignObject>'),
   'pic/broken.png': Buffer.from('不是图片'),
 };
+
+// buildSkinnedAnimatedGlb 只有一段动画：照着它的 JSON 复制出几段、改名字。
+function rig(names) {
+  const glb = Buffer.from(buildSkinnedAnimatedGlb()), length = glb.readUInt32LE(12);
+  const json = JSON.parse(glb.subarray(20, 20 + length));
+  json.animations = names.map(name => ({ ...json.animations[0], name }));
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const all = Buffer.concat([glb.subarray(0, 20), text, glb.subarray(20 + length)]);
+  all.writeUInt32LE(all.length, 8);
+  all.writeUInt32LE(text.length, 12);
+  return all;
+}
 
 // ---- 页面里的 window.coda ----
 
@@ -188,6 +207,7 @@ if (config.embed) window.coda.embed = async url => {
 const MIME = { '.xhtml': 'application/xhtml+xml', '.wav': 'audio/wav', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.png': 'image/png', '.md': 'text/markdown', '.txt': 'text/plain' };
 const requests = []; // { file, method, range }
 const refuse = new Set(); // 这些文件的整份读取回 500
+const down = new Set(); // 这些文件怎么读都是 403
 let late = null; // 不为 null 时图片的回应先扣着
 let loads = 0, pageConfig = null;
 
@@ -198,6 +218,7 @@ function serveFile(req, res, url) {
   if (last.startsWith('~')) parts[parts.length - 1] = last.slice(1); // 文件自己的地址：最后一段不是原样的文件名
   const name = parts.join('/'), data = files[name];
   requests.push({ file: name, method: req.method, range: req.headers.range ?? null });
+  if (down.has(name)) return void res.writeHead(403).end();
   if (refuse.has(name) && req.method === 'GET' && !req.headers.range) return void res.writeHead(500).end();
   if (data === undefined) return void res.writeHead(404).end();
   const headers = { 'content-type': MIME[path.extname(name)] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
@@ -303,7 +324,22 @@ const saved = (name, test, what) => until(`(s => s && (${test}))(JSON.parse(sess
 const clean = async what => assert.deepEqual(await evaluate('window.__errors'), [], `${what}：页面没有报错`);
 const scrollTop = `document.querySelector('.pbody').scrollTop`;
 const scrollTo = top => evaluate(`document.querySelector('.pbody').scrollTop = ${top}`);
-const metaText = `document.querySelector('.pmeta')?.textContent`;
+// 左下角的小字、正文末尾的说明：没有为 undefined。
+const metaText = `document.querySelector('.pinfo:not([hidden])')?.textContent`;
+const noteText = `document.querySelector('.pnote')?.textContent`;
+const fab = label => `document.querySelector('.pfloat button[aria-label="${label}"]')`;
+// 视口里的框；点它用真的鼠标事件（el.click() 不管上面盖着什么）。
+const rect = selector => evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+const clickAt = async ({ x, y }) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+const resize = (width, height, platform) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: platform === 'ios' });
+const safeBottom = px => evaluate(`document.documentElement.style.setProperty('--safe-bottom', '${px}px')`);
+// 短提示来一下再收掉，量它占的位置。
+const hintRect = async () => {
+  await evaluate(`Object.assign(document.querySelector('.hint'), { textContent: '打不开链接：文件不存在', hidden: false })`);
+  const box = await rect('.hint');
+  await evaluate(`document.querySelector('.hint').hidden = true`);
+  return box;
+};
 
 // 源码第 n 行在行号列里的位置和标记的位置。
 const lineRects = n => evaluate(`(() => {
@@ -360,7 +396,7 @@ try {
 
   // 大文本：分段读，到上限为止。
   requests.length = 0;
-  await open('big.log', `/只显示前 1\\.0 MiB/.test(${metaText})`);
+  await open('big.log', `/只显示前 1\\.0 MiB/.test(${noteText})`);
   const ranges = requests.filter(r => r.file === 'big.log').map(r => r.range);
   assert.ok(ranges.length >= 4 && ranges.every(r => /^bytes=\d+-\d+$/.test(r)) && ranges.at(-1).endsWith(`-${1024 * 1024 - 1}`), JSON.stringify(ranges));
   check('大文本：一段一段地读，到 1 MiB 为止', { requests: ranges.length });
@@ -369,7 +405,8 @@ try {
   const far = await lineRects(12000);
   assert.ok(far.offset < 3 && far.inView, `第 12000 行 ${JSON.stringify(far)}`);
   check('很靠后的行号也不偏', far);
-  await open('empty.txt', `/1 行 · 0 B/.test(${metaText})`);
+  await open('empty.txt', `document.querySelector('.code')`);
+  assert.equal(await evaluate(metaText), undefined, '文字读完以后没有小字');
   await clean('空文件');
   await open('gone.txt', `/文件已不存在/.test(document.body.innerText)`);
   assert.equal(await evaluate(`[...document.querySelectorAll('.empty button')].map(b => b.textContent).join()`), '重试');
@@ -398,7 +435,7 @@ try {
   await until(`(${paragraph}) === ${JSON.stringify(reading)}`, '回到原来那一段');
   assert.equal(await evaluate(paragraph), reading, `回到原来那一段（位置 ${await evaluate(scrollTop)}）`);
   check('Markdown 切走再回来：还在原来那一段', { top: await evaluate(scrollTop) });
-  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '源码').click()`);
+  await evaluate(`${fab('源码')}.click()`);
   await saved('readme.md', `s.mode === 'source'`, '记下源码方式');
   await reload(`document.querySelector('.code')`);
   check('显示方式记住了');
@@ -436,8 +473,9 @@ try {
 
   // 网页：有 coda.embed。
   const ran = `window.__web.some(m => m.ran)`;
-  const buttons = `[...document.querySelectorAll('.pmode button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`;
-  const choose = label => evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '${label}').click()`);
+  const buttons = `[...document.querySelectorAll('.pfabs button')].map(b => b.ariaLabel + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`;
+  // 「网页」是平常的样子，没有自己的图标：点亮着的那个回到它。
+  const choose = label => evaluate(`document.querySelector('.pfabs button${label === '网页' ? '[aria-pressed="true"]' : `[aria-label="${label}"]`}').click()`);
   const frameBox = `(() => {
     const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), frame = document.querySelector('iframe').getBoundingClientRect();
     const padding = parseFloat(getComputedStyle(body).paddingBottom);
@@ -447,13 +485,13 @@ try {
   for (const platform of ['mac', 'ios']) {
     requests.length = 0;
     await open('web/site.html', ran, { platform, embed: 'ok' });
-    assert.deepEqual(await evaluate(buttons), ['网页*', '阅读', '源码']);
+    assert.deepEqual(await evaluate(buttons), ['阅读', '源码']);
     assert.deepEqual(await evaluate(`window.__embeds`), [await evaluate('window.coda.args.file.url')], '地址原样交过去');
     const { origin, ...report } = (await evaluate(`window.__web`))[0];
     assert.notEqual(origin, await evaluate('location.origin'), '框里是另一个来源');
     assert.deepEqual(report, { ran: true, color: 'rgb(10, 108, 255)', image: 320 }, '脚本跑了，旁边的样式和图片到了');
     assert.deepEqual(requests.filter(r => r.file === 'web/site.html').map(r => [r.method, r.range]), [['GET', 'bytes=0-262143']], '「网页」只读开头一段');
-    await until(`/ B$/.test(${metaText})`, '细栏换成大小');
+    await until(`${metaText} === undefined`, '小字收掉');
     assert.equal(await evaluate(`document.querySelector('[aria-label="查找"]').hidden`), true);
     if (platform === 'ios') await evaluate(`document.documentElement.style.setProperty('--safe-bottom', '34px')`);
     assert.deepEqual(await evaluate(frameBox), { left: 0, top: 0, right: 0, bottom: 0, padding: platform === 'ios' ? 34 : 0, scrolls: false }, '框占满正文');
@@ -462,12 +500,13 @@ try {
   await choose('阅读');
   await until(`document.querySelector('.md h1')`, '阅读版');
   assert.equal(await evaluate(`document.querySelectorAll('iframe').length + document.querySelectorAll('.pbody.web').length`), 0);
-  for (const [label, ready] of [['阅读', `document.querySelector('.md h1')`], ['源码', `document.querySelector('.code')`], ['网页', ran]]) {
+  // 从「阅读」起，每一下都换到另一种（亮着的再点一次会回到网页）。
+  for (const [label, ready] of [['源码', `document.querySelector('.code')`], ['阅读', `document.querySelector('.md h1')`], ['网页', ran]]) {
     await choose(label);
     await until(ready, `换到${label}`);
     await saved('site.html', `s.mode === '${{ 阅读: 'preview', 源码: 'source', 网页: 'web' }[label]}'`, `记下${label}`);
     await reload(ready);
-    assert.ok((await evaluate(buttons)).includes(`${label}*`), `重新加载后还是${label}`);
+    assert.deepEqual((await evaluate(buttons)).filter(b => b.endsWith('*')), label === '网页' ? [] : [`${label}*`], `重新加载后还是${label}`);
   }
   check('网页：换看法、重新加载以后看法还在');
   await evaluate('window.__context()');
@@ -498,13 +537,14 @@ try {
 
   // 退路：没有 coda.embed、.xhtml、coda.embed 拒绝。
   await open('web/site.html', `document.querySelector('.md h1')`);
-  assert.deepEqual(await evaluate(buttons), ['预览*', '源码']);
+  assert.deepEqual(await evaluate(buttons), ['源码']);
+  assert.equal(await evaluate(noteText), '静态预览：不运行脚本，样式和布局已简化');
   await open('web/old.xhtml', `document.querySelector('.md h1')`, { embed: 'ok' });
-  assert.deepEqual(await evaluate(buttons), ['预览*', '源码']);
+  assert.deepEqual(await evaluate(buttons), ['源码']);
   assert.equal(await evaluate('window.__embeds.length'), 0);
   await open('web/site.html', `document.querySelector('.md h1')`, { embed: 'refuse' });
-  assert.deepEqual(await evaluate(buttons), ['网页', '阅读*', '源码']);
-  assert.match(await evaluate(metaText), /网页打不开，改看阅读版/);
+  assert.deepEqual(await evaluate(buttons), ['阅读*', '源码']);
+  assert.equal(await evaluate(`document.querySelector('.hint:not([hidden])')?.textContent`), '网页打不开，改看阅读版');
   check('网页的退路：没有 coda.embed、.xhtml、拒绝');
   await clean('网页的退路');
 
@@ -547,10 +587,10 @@ try {
   await until(`document.querySelector('.mstatus').hidden`, '模型画出来');
   assert.ok(requests.some(r => r.file === 'mat/cube.mtl'), 'mtl 读到了');
   await reload(drawn);
-  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '文本').click()`);
+  await evaluate(`${fab('文本')}.click()`);
   await saved('cube.obj', `s.mode === 'text'`, '记下文本方式');
   await reload(`/mtllib/.test(document.querySelector('.code .text')?.textContent)`);
-  await evaluate(`[...document.querySelectorAll('.pmode button')].find(b => b.textContent === '3D').click()`);
+  await evaluate(`${fab('文本')}.click()`);
   await until(`(${drawn}) && document.querySelector('.mstatus').hidden`, '切回 3D');
   files['model/broken.obj'] = files['model/cube.obj'];
   refuse.add('model/broken.obj');
@@ -571,7 +611,7 @@ try {
     const body = document.querySelector('.pbody'), box = body.getBoundingClientRect(), img = document.querySelector('.zoom img'), r = img.getBoundingClientRect();
     const bottom = box.top + body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom), button = document.querySelector('.pinspect-slot button');
     return { left: r.left - box.left, top: r.top - box.top, right: box.left + body.clientWidth - r.right, bottom: bottom - r.bottom, width: r.width, height: r.height,
-      x: r.left, y: r.top, scrollX: body.scrollWidth - body.clientWidth, scrollY: body.scrollHeight - body.clientHeight, button: button && getComputedStyle(button).visibility !== 'hidden' ? button.textContent : null };
+      x: r.left, y: r.top, scrollX: body.scrollWidth - body.clientWidth, scrollY: body.scrollHeight - body.clientHeight, button: button && button.checkVisibility() ? button.title : null };
   })()`);
   const close = (actual, expected, what) => assert.ok(Math.abs(actual - expected) <= 1, `${what}：${actual} ≠ ${expected}`);
   const whole = (at, what) => {
@@ -602,7 +642,9 @@ try {
     whole(fit, `${platform} 照片`);
     assert.equal(fit.button, '实际大小');
     assert.match(await evaluate(metaText), /^1600 × 1200 · /);
-    const point = spot(fit, 0.4, 0.5); // iPhone 上放到两倍时高度刚好和窗口一样，纵向只能居中；纵向偏离中线的由下面的捏合看
+    // iPhone 上双击放到高度刚好和窗口一样，纵向只能居中；纵向偏离中线的由下面的捏合看。
+    // 点在整数上：鼠标事件的坐标是整数，零头放大两倍多以后会超过下面容许的 1 点。
+    const point = (({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }))(spot(fit, 0.4, 0.5));
     await doubleClick(point);
     const doubled = await picture();
     assert.ok(doubled.width > fit.width * 1.9 && doubled.button === '适应窗口', JSON.stringify(doubled));
@@ -644,17 +686,16 @@ try {
   }
   await clean('图片');
 
-  // 按钮出不出来，头部一样高。
-  const headHeight = `document.querySelector('.phead').getBoundingClientRect().height`;
+  // 小图和 SVG：适应着没有「实际大小」，放大了才出现。
   for (const platform of ['mac', 'ios']) for (const name of ['pic/icon.png', 'pic/logo.svg']) {
     await open(name, shownImage, { platform });
-    const height = await evaluate(headHeight);
     assert.equal((await picture()).button, null);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.pfloat')).display`), 'none', '一个图标都没有时整块不出现');
     await doubleClick(spot(await picture(), 0.5, 0.5));
     assert.equal((await picture()).button, '适应窗口');
-    assert.equal(await evaluate(headHeight), height, `${name} ${platform}：头部高度不变`);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.pfloat')).display`), 'flex');
   }
-  check('小图和 SVG 放大前后头部一样高');
+  check('小图和 SVG：放大了才有「实际大小」');
 
   // 滚动条占位置的 Mac（接了鼠标，或系统设成始终显示）：换新时量到的窗口不能少掉一条滚动条。
   await open('pic/photo.png', shownImage);
@@ -744,6 +785,101 @@ try {
   await open('pic/broken.png', `/这张图片显示不出来/.test(document.body.innerText)`);
   assert.equal(await evaluate(`[...document.querySelectorAll('.empty button')].map(b => b.textContent).join()`), '重试');
   check('SVG 撑满、foreignObject 照样显示、坏图说显示不出来');
+
+  // 没有头部：内容贴着页面顶；图标的尺寸和离右边、底边的距离。
+  for (const [platform, safe, size, right, bottom] of [['mac', 0, [26, 24], 16, 16], ['ios', 0, [44, 44], 14, 20], ['ios', 34, [44, 44], 14, 42]]) {
+    for (const [name, ready] of [['src/app.js', colored], ['docs/readme.md', imageLoaded], ['pic/photo.png', shownImage], ['model/cube.obj', `${drawn} && document.querySelector('.mstatus').hidden`], ['web/site.html', ran]]) {
+      await open(name, ready, { platform, embed: 'ok' });
+      await safeBottom(safe);
+      const group = await rect('.pfloat'), viewport = await evaluate('({ width: innerWidth, height: innerHeight })');
+      assert.equal((await rect('.pbody')).top, 0, `${name} ${platform}：内容离页面顶 0 点`);
+      assert.deepEqual([viewport.width - group.right, viewport.height - group.bottom], [right, bottom], `${name} ${platform} 安全区 ${safe}`);
+      const sizes = await evaluate(`[...document.querySelectorAll('.pfloat button, .pfloat .pinspect-slot')].filter(e => e.checkVisibility()).map(e => [e.offsetWidth, e.offsetHeight])`);
+      assert.ok(sizes.length > 0 && sizes.every(each => each[0] === size[0] && each[1] === size[1]), `${name} ${platform}：图标 ${JSON.stringify(sizes)}`);
+      assert.ok((await hintRect()).bottom <= group.top, `${name} ${platform} 安全区 ${safe}：短提示在图标上面`);
+    }
+    check(`内容贴着页面顶，图标 ${size.join('×')}、离右边 ${right}、离底边 ${bottom}（${platform}，安全区 ${safe}）`);
+  }
+
+  // 图标压在网页上点得到；同一行空白的地方点得到下面的网页。
+  for (const platform of ['mac', 'ios']) {
+    await open('web/site.html', ran, { platform, embed: 'ok' });
+    const group = await rect('.pfloat'), under = point => evaluate(`document.elementFromPoint(${point.x}, ${point.y}).tagName`);
+    assert.equal(await under({ x: 40, y: group.y }), 'IFRAME', '整行的空白处不接指针');
+    await clickAt(await rect('.pfloat button[aria-label="阅读"]'));
+    await until(`document.querySelector('.md h1')`, '点图标换到阅读版');
+  }
+  check('图标压在网页上点得到，空白处点得到下面的网页');
+
+  // 长文字滚到底：最后一行在图标上面。
+  const lastLine = selector => evaluate(`(() => {
+    document.querySelector('.pbody').scrollTop = 1e9;
+    const last = [...document.querySelectorAll('${selector}')].at(-1), range = document.createRange();
+    range.selectNodeContents(last);
+    return Math.max(...[...range.getClientRects()].map(r => r.bottom));
+  })()`);
+  for (const [platform, safe] of [['mac', 0], ['ios', 34], ['ios', 0]]) {
+    for (const [name, ready, selector] of [['src/app.js', colored, '.code .text'], ['docs/readme.md', imageLoaded, '.md p'], ['big.log', `document.querySelector('.pnote')`, '.pnote']]) {
+      await open(name, ready, { platform });
+      await safeBottom(safe);
+      const bottom = await lastLine(selector), top = (await rect('.pfloat')).top;
+      assert.ok(bottom <= top, `${name} ${platform} ${safe}：最后一行 ${bottom} 在图标 ${top} 上面`);
+    }
+  }
+  check('长文字滚到底，最后一行在图标上面');
+
+  // 横向滚得很远时，末尾的说明留在左边。
+  await open('src/wide.js', `document.querySelector('.pnote')`);
+  assert.equal(await evaluate(noteText), '行太长，不高亮');
+  await evaluate(`document.querySelector('.pbody').scrollLeft = 1e9`);
+  assert.ok(await evaluate(`document.querySelector('.pbody').scrollLeft > 1000`));
+  assert.equal((await rect('.pnote')).left, 0, '说明留在左边');
+  check('看源码横向滚动时，末尾的说明留在左边');
+
+  // 「读取中」：正文还空着时在页面中间，晚一点才显示。
+  late = [];
+  await open('pic/photo.png', `${metaText} === '读取中…'`);
+  const loading = await rect('.pinfo');
+  assert.ok(Math.abs(loading.x - 280) <= 1 && Math.abs(loading.y - 320) <= 1, `在页面中间 ${JSON.stringify(loading)}`);
+  await until(`getComputedStyle(document.querySelector('.pinfo')).visibility === 'visible'`, '过一会儿显示');
+  assert.equal(await evaluate(`document.querySelector('.pinfo').getAnimations()[0]?.effect.getTiming().delay ?? 250`), 250);
+  late.splice(0).forEach(go => go());
+  late = null;
+  await until(shownImage, '图出来');
+  await wait(100);
+  assert.ok((await rect('.pinfo')).left < 20, '有内容以后在左下角');
+  check('「读取中」：空着时在中间，有内容后在左下角');
+
+  // 3D 带动画、在看 UV、又更新失败：几样东西两两不相交，都在画布里。
+  for (const [platform, width, height, safe] of [['mac', 280, 640, 0], ['ios', 390, 760, 34], ['ios', 390, 760, 0], ['ios', 844, 390, 21]]) {
+    await open('model/rig.glb', `document.querySelector('.mstatus')?.hidden && document.querySelector('.pinspect')`, { platform });
+    await resize(width, height, platform);
+    await safeBottom(safe);
+    const inspect = await rect('.pfloat .pinspect-slot');
+    assert.equal(await evaluate(`document.elementFromPoint(${inspect.x}, ${inspect.y}).tagName`), 'SELECT', '点「检视」的图标点到的是选择框');
+    await evaluate(`const select = document.querySelector('.pinspect'); select.value = [...select.options].find(o => o.value.startsWith('uv:')).value; select.dispatchEvent(new Event('change', { bubbles: true }))`);
+    assert.ok(await evaluate(`document.querySelector('.pinspect-slot').classList.contains('on')`), '选了 UV，图标亮着');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.pinspect')).opacity`), '0');
+    down.add('model/rig.glb');
+    await evaluate('window.__context()');
+    await until(`document.querySelector('.palert:not([hidden])')`, '更新失败的提示');
+    await wait(100);
+    const boxes = await evaluate(`[...document.querySelectorAll('.pfloat, .pinfo, .mbar, .palert, .muvmodes, .mdensity, .mreset, .muvrange')].filter(e => e.checkVisibility()).map(e => { const r = e.getBoundingClientRect(); return { name: e.className, left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
+    assert.deepEqual(boxes.map(box => box.name.split(' ')[0]).sort(), ['mbar', 'mbtn', 'mdensity', 'muvmodes', 'muvrange', 'palert', 'pfloat', 'pinfo'], `${platform} ${width}`);
+    for (const [i, a] of boxes.entries()) {
+      assert.ok(a.left >= 0 && a.top >= 0 && a.right <= width && a.bottom <= height - safe, `${platform} ${width}：${a.name} 在画布里 ${JSON.stringify(a)}`);
+      for (const b of boxes.slice(i + 1)) assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${platform} ${width} ${safe}：${a.name} 和 ${b.name} 相交 ${JSON.stringify([a, b])}`);
+    }
+    const shortHint = await hintRect();
+    for (const box of boxes.filter(box => /^(pfloat|pinfo|mbar)\b/.test(box.name))) assert.ok(shortHint.bottom <= box.top, `${platform} ${width} ${safe}：短提示在 ${box.name} 上面`);
+    // 小字放不下时省略，不碰图标。
+    assert.ok((await rect('.pinfo')).right <= (await rect('.pfloat')).left);
+    down.clear();
+    await evaluate(`document.querySelector('.palert button').click()`);
+    await until(`document.querySelector('.palert').hidden`, '好了才收');
+    check(`3D 带动画看 UV 又更新失败（${platform} 宽 ${width}，安全区 ${safe}）：两两不相交`, { boxes: boxes.length });
+  }
+  await clean('3D 浮着的几样');
 
   // 截图。
   const shots = await mkdtemp(path.join(tmpdir(), 'rm-tab-shots-'));

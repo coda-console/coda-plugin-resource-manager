@@ -35,9 +35,9 @@ const browser = {
   reducedMotion: () => typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches, // 拿不到 matchMedia 按减弱处理，同页面其他动画
 };
 
-// 在 body 里挂一个模型视图。files、resolve 是来源的地址对象和相对目标的解析；head 是预览头部里留给检视选择的槽（可选）；size 是文件大小（超过 64 MiB 先问）；onMeta(parts)：把「N 面」「K 段动画」及检视元信息交给预览头部的元信息行。
+// 在 body 里挂一个模型视图。files、resolve 是来源的地址对象和相对目标的解析；head 是预览头部里留给检视选择的槽（可选）；size 是文件大小（超过 64 MiB 先问）；onMeta(parts)：把「N 面」「K 段动画」及检视元信息交给预览头部的元信息行；onFail()：模型位置换成了出错说明。
 // 返回 { cancel, dispose }：cancel 只停加载和动画循环（预览逻辑关闭时），dispose 释放一切（画面退场后）。
-export function mountViewer({ body, head = null, files, resolve, path, size, version, hint = null, retry = null, onMeta = () => {}, env = {} }) {
+export function mountViewer({ body, head = null, files, resolve, path, size, version, hint = null, retry = null, onMeta = () => {}, onFail = () => {}, env = {} }) {
   const { engine, fetch: get, raf, caf, now, paint, hasWebGL, reducedMotion } = { ...browser, ...env };
   const ext = extensionOf(path);
 
@@ -96,6 +96,7 @@ export function mountViewer({ body, head = null, files, resolve, path, size, ver
   const fail = (title, detail, unread = false) => {
     resetButton.hidden = bar.hidden = uvBar.hidden = uvRange.hidden = inspectSelect.hidden = true;
     if (head) { head.replaceChildren(); head.hidden = true; }
+    onFail();
     say(title, ...[detail, hint].filter(Boolean).map(text => h('p', { class: 'secondary caption' }, text)), unread && retry ? h('button', { class: 'link', onclick: retry }, '重试') : null);
   };
 

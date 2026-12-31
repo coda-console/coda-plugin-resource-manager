@@ -58,6 +58,10 @@ const SHAPES = {
   copy: { shapes: [['rect', { x: 8.5, y: 8.5, width: 11, height: 11, rx: 2.2 }], ['path', { d: 'M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8' }]] },
   window: { shapes: [['rect', { x: 3.5, y: 5, width: 17, height: 14, rx: 2.5 }], ['path', { d: 'M3.5 9.5h17' }]] },
   search: { shapes: [['circle', { cx: 10.5, cy: 10.5, r: 6 }], ['path', { d: 'm15 15 5.5 5.5' }]] },
+  source: { shapes: [['path', { d: 'M8 7.5 3.5 12 8 16.5M16 7.5l4.5 4.5-4.5 4.5M13.7 5l-3.4 14' }]] },
+  book: { shapes: [['path', { d: 'M12 6.6C10 5 7 4.6 3.5 5v13c3.5-.4 6.5 0 8.5 1.6 2-1.6 5-2 8.5-1.6V5C17 4.6 14 5 12 6.6zM12 6.6v13' }]] },
+  one: { shapes: [['circle', { cx: 10.5, cy: 10.5, r: 7 }], ['path', { d: 'm15.7 15.7 4.8 4.8M9 8.7l2-1.3v6.4' }]] },
+  shade: { shapes: [['circle', { cx: 12, cy: 12, r: 8.2 }], ['path', { d: 'M12 3.8a8.2 8.2 0 0 1 0 16.4z', fill: 'currentColor' }]] },
   clear: { shapes: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['path', { d: 'm9 9 6 6M15 9l-6 6' }]] },
   turn: { shapes: [['path', { d: 'M5 18v-4a4 4 0 0 1 4-4h10' }], ['path', { d: 'm15 6 4 4-4 4' }]] },
 };

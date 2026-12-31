@@ -1,6 +1,7 @@
 // 标签里的图片（设计 docs/design/phase-6.md 第 6 节）：整份读进内存、解好了才换上；适应窗口、放大、垫底。
 // 用不用这一套由页面决定（view/tab-app.mjs 里那一处）。放大靠改图的尺寸，滚动归预览的正文。
 import { h } from './dom.mjs';
+import { icon } from './icons.mjs';
 import { inkOf } from './ink.mjs';
 import { bindPinch } from './pinch.mjs';
 import { mediaOf } from './protocol.mjs';
@@ -10,7 +11,7 @@ import { anchorScroll, clampScale, spotOf, zoomLimits } from './zoom.mjs';
 const SAMPLE = 128; // 取样的最长边
 const TAP_MS = 350, TAP_REACH = 30; // 两次点按隔多久、差多远以内算双击
 
-// body：预览的正文（滚动的那一层）；head：头部放按钮的位置。
+// body：预览的正文（滚动的那一层）；head：放「实际大小」图标的槽，用不上时整个收起。
 export function mountImage({ body, head, path }) {
   const { type } = mediaOf(path), vector = type === 'image/svg+xml';
   const opaque = type === 'image/jpeg' || type === 'image/bmp'; // 没有透明，不用看
@@ -24,14 +25,13 @@ export function mountImage({ body, head, path }) {
     const at = body.getBoundingClientRect(), { width, height } = view();
     return { x: at.left + width / 2, y: at.top + height / 2 };
   };
-  const button = h('button', { class: 'link', onclick: () => zoom(fitted ? 1 : limits.fit, middle()) }, '实际大小');
-  // 按钮的位置一直留着，不需要时只是看不见：头部忽高忽低，图和手指下的那一处会跟着挪。
-  button.style.visibility = 'hidden';
+  const button = h('button', { class: 'icon', 'aria-label': '实际大小', onclick: () => zoom(fitted ? 1 : limits.fit, middle()) }, icon('one', 16));
   head.replaceChildren(button);
-  head.hidden = false;
+  head.hidden = true;
   const paint = () => {
-    button.textContent = fitted ? '实际大小' : '适应窗口';
-    button.style.visibility = !fitted || (!vector && limits.fit < 1) ? '' : 'hidden';
+    head.hidden = fitted && (vector || limits.fit >= 1);
+    button.setAttribute('aria-pressed', String(!fitted));
+    button.title = fitted ? '实际大小' : '适应窗口';
   };
   const draw = () => {
     img.style.width = `${size.width * scale}px`;
