@@ -134,6 +134,11 @@ export function mountPreview(el, { read, copy, actions = [], copyInHead = true, 
     el.classList.add('floating');
     // 图标在 DOM 里排在正文前面，Tab 先到它们。
     el.replaceChildren(h('div', { class: 'pdock' }, info, h('div', { class: 'pfloat', role: 'group', 'aria-label': '显示方式' }, inspectSlot, modeBar, ...(finder ? [finder] : []))), find.el, body, warning);
+    // 提示在时，正文末尾要多留出它和它下面的空（style.css），最后一行才滚得到它上面；它会折行，高度现量。
+    new ResizeObserver(() => {
+      const height = warning.offsetHeight; // 收起时是 0
+      body.style.setProperty('--alert', height ? `calc(${height}px + var(--gap))` : '0px');
+    }).observe(warning);
   } else {
     el.replaceChildren(h('div', { class: 'phead' }, ...(back ? [action('返回', 'back', back)] : []), ...(titleInHead ? [fileIcon] : []), h('div', { class: 'grow' }, ...(titleInHead ? [name] : []), meta), inspectSlot, modeBar, ...(finder ? [finder] : []), codaSlot, retryButton,
       ...(copyInHead ? [action('拷贝路径', 'copy', copyPath)] : []), ...extra), find.el, body);

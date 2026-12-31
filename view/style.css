@@ -454,5 +454,5 @@ iframe.web.dark { background: #1e1e1e; }
 /* 正文末尾的说明：看源码横向滚动时留在左边。 */
 .pnote { position: sticky; left: 0; width: max-content; max-width: 100%; margin: 0; padding: 4px 12px 8px; }
 .md + .pnote { padding-left: 16px; }
-/* 文字类的内容末尾多留一截空，最后几行滚得到图标上面。 */
-.tabpage .pbody > :is(.code, .md, .pnote):last-child { margin-bottom: calc(var(--dock-b) + var(--dock-h) - var(--under) + 4px); }
+/* 文字类的内容末尾多留一截空，最后几行滚得到图标上面；有出错的提示时再加 --alert（preview.mjs 量的），滚得到提示上面。 */
+.tabpage .pbody > :is(.code, .md, .pnote):last-child { margin-bottom: calc(var(--dock-b) + var(--dock-h) - var(--under) + 4px + var(--alert, 0px)); }

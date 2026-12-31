@@ -829,6 +829,8 @@ try {
   check('图标压在网页上点得到，空白处点得到下面的网页');
 
   // 长文字滚到底：最后一行在图标上面。
+  // 提示的高度由 ResizeObserver 写回，它在下一次出帧时才回调；无头 Chrome 出帧慢，不按毫秒等。
+  const rendered = () => evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
   const lastLine = selector => evaluate(`(() => {
     document.querySelector('.pbody').scrollTop = 1e9;
     const last = [...document.querySelectorAll('${selector}')].at(-1), range = document.createRange();
@@ -841,9 +843,28 @@ try {
       await safeBottom(safe);
       const bottom = await lastLine(selector), top = (await rect('.pfloat')).top;
       assert.ok(bottom <= top, `${name} ${platform} ${safe}：最后一行 ${bottom} 在图标 ${top} 上面`);
+      // 又打开时读不到：正文末尾多留出提示那么高，最后一行滚得到它上面；提示收了回到原样。
+      const scrollHeight = `document.querySelector('.pbody').scrollHeight`, height = await evaluate(scrollHeight);
+      const aboveAlert = async what => {
+        await rendered();
+        const last = await lastLine(selector), alert = await rect('.palert');
+        assert.ok(last <= alert.top, `${name} ${platform} ${safe}：${what}，最后一行 ${last} 在提示 ${alert.top} 上面`);
+        return alert.height;
+      };
+      down.add(name);
+      await evaluate('window.__context()');
+      await until(`document.querySelector('.palert:not([hidden])')`, '更新失败的提示');
+      const short = await aboveAlert('更新失败');
+      await evaluate(`document.querySelector('.palert span').textContent = '更新失败：' + '原因很长'.repeat(30)`);
+      assert.ok(await aboveAlert('提示折成几行') > short, '长原因让提示变高了');
+      down.clear();
+      await evaluate(`document.querySelector('.palert button').click()`);
+      await until(`document.querySelector('.palert').hidden`, '好了才收');
+      await rendered();
+      assert.equal(await evaluate(scrollHeight), height, `${name} ${platform} ${safe}：提示收了，末尾的空回到原样`);
     }
   }
-  check('长文字滚到底，最后一行在图标上面');
+  check('长文字滚到底，最后一行在图标上面；有「更新失败」时在提示上面');
 
   // 横向滚得很远时，末尾的说明留在左边。
   await open('src/wide.js', `document.querySelector('.pnote')`);
