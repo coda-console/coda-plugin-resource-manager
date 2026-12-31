@@ -57,6 +57,30 @@ test('列目录：条目太多退回按名称排时也带 real', async t => {
   assert.deepEqual(reals(page), { 'in.txt': 'real/in.txt' });
 });
 
+// 请求的相对路径不是空的，目录真正在根目录上：普通文件的 real 就是名字，前面不带斜杠。
+test('列目录：指向根目录自己的链接里，普通文件的 real 只是名字', async t => {
+  const root = await fixture(t);
+  await symlink('.', join(root, 'self'));
+  for (const sort of ['name', 'size']) {
+    assert.deepEqual(reals(await listDirectory(root, 'self', null, { sort })), { 'ln.txt': 'plain.txt', 'ln2.txt': 'plain.txt', 'plain.txt': 'plain.txt' });
+  }
+});
+
+// 根目录是 /：不往那里写东西，从 / 一层层列到临时目录里。
+test('列目录：根目录是 / 时，一样的路径不带 real，链接来的带', async t => {
+  const root = await fixture(t), rel = root.slice(1);
+  for (const sort of ['name', 'size']) {
+    assert.deepEqual(reals(await listDirectory('/', `${rel}/real`, null, { sort })), {});
+    assert.deepEqual(reals(await listDirectory('/', `${rel}/linked`, null, { sort })), { 'in.txt': `${rel}/real/in.txt` });
+  }
+  // 请求的就是 / 本身：本机 / 下面有什么不一定，readdir 给一个假的普通文件，lstat 读不到（不带大小和时间）。
+  const file = { name: 'x', isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true };
+  for (const sort of ['name', 'size']) {
+    const listing = createListing({ fs: { lstat: async () => { throw new Error('没有'); }, readdir: async () => [file] } });
+    assert.deepEqual((await listDirectory('/', '', null, { sort, listing })).entries, [{ name: 'x', kind: 'file' }]);
+  }
+});
+
 test('搜索：自己是链接的文件带 real，普通文件和链接来的文件夹不带', async t => {
   const root = await fixture(t);
   const ask = query => createSearcher(createListing()).search({ query, hidden: false }, { root, valid: () => true, generation: 1, requestId: 'r' });
