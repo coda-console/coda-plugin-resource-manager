@@ -291,8 +291,8 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
       const cell = model.selected === null ? undefined : cells.find(item => item.type === 'entry' && item.path === model.selected);
       if (cell) activate(cell);
     },
-    // 切会话时调用：长按的等待和吞点击的标记都属于上一个会话。
-    reset() { gestures.reset(); },
+    // 换会话、换根目录时调用：长按的等待、吞点击的标记和手里的单元格都属于上一个；下次 render() 之前画着的节点什么也点不到。
+    reset() { gestures.reset(); cells = []; },
     dispose() { gestures.dispose(); },
   };
 }

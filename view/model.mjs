@@ -116,6 +116,7 @@ export class Model {
     this.selected = this.opened = null;
     this.#quiet = false;
     this.wanted = new Map();
+    this.dirs = new Map(); // 旧根目录的条目马上作废；在途的读取认的是原来的目录对象，回来也写不进新的
   }
 
   onChanged({ generation }) {

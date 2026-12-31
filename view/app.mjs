@@ -815,7 +815,7 @@ function onSession(data) {
 
 function onRoot(data) {
   const before = model.root;
-  if (data.state !== before?.state || data.path !== before?.path) { menu.hide(); fileMenu.invalidate(); intent = null; endRunning(); } // 开着的菜单里的路径是旧根目录下的；换根目录不播过渡
+  if (data.state !== before?.state || data.path !== before?.path) { menu.hide(); fileMenu.invalidate(); tree.reset(); grid.reset(); hits.reset(); intent = null; endRunning(); } // 开着的菜单、画着的行和按着的长按指的都是旧根目录下的；换根目录不播过渡
   if (data.state !== RootState.READY || before?.path !== data.path) { cancelExternal(); closeInfo(false, true); } // 属性页看的是旧根目录下的路径
   const scope = model.scope;
   if (data.state !== RootState.READY) { search.suspend(); locator.cancel(); } // 根目录暂不可用：取消在途搜索，丢掉结果，搜索词留着；定位作废（再就绪也不接着做）

@@ -42,6 +42,10 @@ const own = page => (visible(page.menu) ? page.menu.find(node => node.tagName ==
 function ask(ctx, path) {
   const node = nodeAt(ctx.page, ctx.view, path);
   assert.ok(node, `找得到 ${path}`);
+  return askOn(ctx, node);
+}
+// 在给定的节点上弹菜单；全程同步，排在微任务里的重画插不进来。
+function askOn(ctx, node) {
   if (ctx.platform === 'mac') return node.dispatch('contextmenu', { clientX: 5, clientY: 6 });
   globalThis.document.emit({ type: 'keydown', key: 'Escape' }); // 自己的菜单开着时这一下按下只会关它
   node.dispatch('pointerdown', { pointerId: 1, isPrimary: true, clientX: 50, clientY: 60 });
@@ -50,6 +54,11 @@ function ask(ctx, path) {
 const choose = async (ctx, id, call = ctx.menus.at(-1)) => { call.resolve(id === null ? null : { id }); await flush(); };
 const acted = async ({ host, page }) => ({ chat: (await host.requests('add_text')).map(m => m.text), copy: host.calls.copy, stat: (await host.requests('stat')).map(m => m.path), info: visible(page.info) });
 const NOTHING = { chat: [], copy: [], stat: [], info: false };
+// 同一个会话里根目录变了：同一代次的 root 消息。post 是同步的，返回时还没重画。
+const rootTo = (ctx, state, path, extra = {}) => ctx.page.post({ type: 'root', generation: ctx.host.generation, state, path, ...extra });
+const isEntry = node => node.classList.contains('entry') || node.classList.contains('cell');
+// 三个画面里现在看得见的条目。
+const shownEntries = page => VIEWS.flatMap(view => panel(page, view).find(node => isEntry(node) && visible(node)));
 
 test('地址：根目录加真实路径（没有 real 就是看到的路径），逐段编码；根目录是 / 时不出两个斜杠', () => {
   assert.equal(addressOf('/A', { path: 'ln.txt', real: 'dir/x.txt' }), 'file:///A/dir/x.txt');
@@ -266,5 +275,129 @@ for (const view of ['tree', 'grid']) {
     await flush();
     ctx.tick(500);
     assert.deepEqual(ctx.menus.at(-1).options.at, { x: 0, y: 0, width: 100, height: 24 });
+  });
+}
+
+// ---- 换根目录：旧根目录的条目马上点不到 ----
+
+for (const platform of PLATFORMS) for (const view of VIEWS) {
+  test(`${platform} ${view}：换了根目录、新列表还没回来，旧条目点不到；回来以后给的是新根目录的地址`, async t => {
+    const ctx = await start(t, { platform, view });
+    const found = ['a.txt', 'ln.txt'].map(path => nodeAt(ctx.page, view, path));
+    ctx.host.held.add('');
+    rootTo(ctx, 'ready', '/B');
+    // 还没重画。结果列表要等重画才撤，原来的节点还在，在它上面试；目录树、图标视图回滚动位置时当场重画，旧条目已经不在画面里。
+    if (view === 'search') for (const node of found) {
+      assert.ok(panel(ctx.page, view).contains(node), '节点还在');
+      askOn(ctx, node);
+    }
+    else assert.deepEqual(shownEntries(ctx.page), [], '旧条目当场就没了');
+    assert.equal(ctx.menus.length, 0);
+    assert.equal(own(ctx.page), null);
+    await flush();
+    assert.deepEqual(shownEntries(ctx.page), [], '旧条目不在画面里');
+
+    ctx.host.held.clear();
+    ctx.host.answer(ctx.host.heldLists.at(-1), { entries: [{ name: 'a.txt', kind: 'file' }, LINK], nextCursor: null });
+    await flush();
+    if (view === 'search') await search(ctx, 'd', HITS);
+    for (const [path, file] of [['a.txt', 'file:///B/a.txt'], ['ln.txt', 'file:///B/dir/x.txt']]) {
+      ask(ctx, path);
+      assert.equal(ctx.menus.at(-1).options.file, file);
+    }
+    assert.equal(ctx.menus.length, 2);
+  });
+
+  test(`${platform} ${view}：根目录没了的消息刚到、还没重画，原来的节点点不到`, async t => {
+    const ctx = await start(t, { platform, view });
+    const found = ['a.txt', 'ln.txt'].map(path => nodeAt(ctx.page, view, path));
+    rootTo(ctx, 'gone', '/A');
+    for (const node of found) {
+      assert.ok(panel(ctx.page, view).contains(node), '节点还在');
+      askOn(ctx, node);
+    }
+    assert.equal(ctx.menus.length, 0);
+    assert.equal(own(ctx.page), null);
+  });
+
+  test(`${platform} ${view}：同一个根目录重复就绪、只有项目名变了，条目还在，照常弹`, async t => {
+    const ctx = await start(t, { platform, view });
+    for (const [round, project] of [null, 'proj'].entries()) {
+      const node = nodeAt(ctx.page, view, 'ln.txt');
+      if (platform === 'ios') { node.dispatch('pointerdown', { pointerId: 1, isPrimary: true, clientX: 50, clientY: 60 }); ctx.tick(250); }
+      rootTo(ctx, 'ready', '/A', { project });
+      if (platform === 'mac') askOn(ctx, node); // 还没重画
+      await flush();
+      if (platform === 'ios') ctx.tick(250);
+      assert.equal(ctx.menus.length, round + 1);
+      assert.equal(ctx.menus.at(-1).options.file, 'file:///A/dir/x.txt');
+      assert.ok(nodeAt(ctx.page, view, 'ln.txt'), '条目还在');
+      await choose(ctx, null);
+    }
+  });
+
+  test(`${platform} ${view}：换会话、换根目录、根目录没了又回来以后，看得见的行都点得动`, async t => {
+    const ctx = await start(t, { platform, view });
+    // 每一行右键（长按）都有反应：Coda 的菜单或自己的菜单。
+    const allAnswer = (name, current) => {
+      const found = nodes(ctx.page, current).filter(node => isEntry(node) && visible(node));
+      assert.ok(found.length > 0, `${name}：${current} 有条目`);
+      for (const node of found) {
+        globalThis.document.emit({ type: 'keydown', key: 'Escape' });
+        const before = ctx.menus.length;
+        askOn({ ...ctx, view: current }, node);
+        assert.ok(ctx.menus.length > before || own(ctx.page) !== null, `${name}：${current} ${node.dataset.path}`);
+      }
+    };
+    const changes = {
+      '换会话': () => ctx.host.session('s2', '/A'),
+      '换根目录': () => rootTo(ctx, 'ready', '/B'),
+      '根目录没了又回来': async () => { rootTo(ctx, 'gone', '/B'); await flush(); rootTo(ctx, 'ready', '/B'); },
+    };
+    const browse = view === 'grid' ? 'grid' : 'tree';
+    for (const [name, change] of Object.entries(changes)) {
+      await change();
+      await flush();
+      // 换会话、换根目录清掉搜索；根目录回来时重搜，回答之前没有结果行。
+      if (view === 'search' && name === '根目录没了又回来') assert.deepEqual(shownEntries(ctx.page), []);
+      else allAnswer(name, browse);
+      if (view !== 'search') continue;
+      await search(ctx, 'd', HITS);
+      allAnswer(name, 'search');
+    }
+  });
+}
+
+for (const view of VIEWS) {
+  test(`iPhone ${view}：按住还没到时间换了根目录、根目录没了，时间走完什么都不弹`, async t => {
+    const ctx = await start(t, { platform: 'ios', view });
+    for (const [state, root] of [['ready', '/B'], ['gone', '/A']]) for (const path of ['a.txt', 'ln.txt']) {
+      ctx.host.session('s1', '/A');
+      await flush();
+      if (view === 'search') await search(ctx, 'd', HITS);
+      nodeAt(ctx.page, view, path).dispatch('pointerdown', { pointerId: 1, isPrimary: true, clientX: 50, clientY: 60 });
+      ctx.tick(250);
+      rootTo(ctx, state, root);
+      await flush();
+      ctx.tick(500);
+      assert.equal(ctx.menus.length, 0, `${state} ${path}`);
+      assert.equal(own(ctx.page), null, `${state} ${path}`);
+    }
+  });
+}
+
+for (const view of ['tree', 'grid']) {
+  test(`${view}：换了根目录、根目录没了，还没重画时滚动、改尺寸，不抛错，旧条目也不会画回来`, async t => {
+    const ctx = await start(t, { view });
+    const scroller = view === 'tree' ? ctx.page.tree : ctx.page.grid.find(node => node.classList.contains('gbody'))[0];
+    for (const [state, path, width] of [['ready', '/B', 100], ['gone', '/B', 300]]) {
+      rootTo(ctx, state, path);
+      scroller.clientWidth = width; // 图标视图的列数跟着变
+      scroller.scrollTop = 48;
+      scroller.dispatch('scroll');
+      ctx.page.resize();
+      assert.deepEqual(nodes(ctx.page, view).filter(isEntry), [], state);
+      await flush(); // 重画：/B 的条目回来，下一轮在它上面换
+    }
   });
 }
