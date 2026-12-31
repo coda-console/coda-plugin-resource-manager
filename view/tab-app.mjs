@@ -54,7 +54,7 @@ const preview = mountPreview($('preview'), {
   embed: typeof coda.embed === 'function' && /\.html?$/i.test(file.name) ? () => coda.embed(file.url) : null,
   openRelative: openNeighbor,
   openExternal: url => Promise.resolve().then(() => coda.open(url)).then(() => hint.hide(), error => failed(error, '链接')),
-  copyEmail: email => Promise.resolve().then(() => coda.copy(email)).then(() => hint.show('已复制邮箱', { warn: false }), () => hint.show('没能复制邮箱')),
+  copyEmail: email => Promise.resolve().then(() => coda.copy(email)).then(() => hint.show('已拷贝邮箱', { warn: false }), () => hint.show('没能拷贝邮箱')),
 });
 
 // ---- 记住看到哪 ----

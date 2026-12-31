@@ -39,7 +39,7 @@ let restore = parseScroll(quiet(() => coda.getState()));
 const conn = connect(coda, { handlers: { session: onSession, root: onRoot, changed: onChanged }, onStatus: () => schedule() });
 const hint = mountHint($('hint'));
 const menu = mountMenu($('menu'));
-const press = mountPress({ consumed: menu.consumed }); // 按下反馈：刷新、复制、重试等按钮同资源页（第 17.3 节）
+const press = mountPress({ consumed: menu.consumed }); // 按下反馈：刷新、拷贝、重试等按钮同资源页（第 17.3 节）
 const chat = createChat({ link: conn.link, copy: text => coda.copy(text), hint });
 // 交给 Coda 打开：和资源页共用 external.mjs 的串行与作废（换会话、根目录、文件参数时 cancel）；失败在原地提示。
 const external = createExternalOpener({
@@ -62,8 +62,8 @@ const preview = mountPreview($('preview'), {
   copyEmail: email => {
     const mine = want.session;
     Promise.resolve().then(() => coda.copy(email)).then(
-      () => { if (want.session === mine) hint.show('已复制邮箱', { warn: false }); },
-      () => { if (want.session === mine) hint.show('没能复制邮箱'); },
+      () => { if (want.session === mine) hint.show('已拷贝邮箱', { warn: false }); },
+      () => { if (want.session === mine) hint.show('没能拷贝邮箱'); },
     );
   },
   canOpenInCoda: () => typeof coda.open === 'function',

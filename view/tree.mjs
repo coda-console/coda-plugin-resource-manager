@@ -24,7 +24,7 @@ export function visibleRows(model) {
       if (!model.showHidden && isHidden(entry.name)) continue;
       const path = joinPath(dir, entry.name), open = entry.kind === EntryKind.DIR && model.expanded.has(path);
       rows.push({
-        type: 'entry', path, name: entry.name, depth, kind: entry.kind, link: entry.link === true, size: entry.size, mtimeMs: entry.mtimeMs, open,
+        type: 'entry', path, name: entry.name, depth, kind: entry.kind, link: entry.link === true, ...(entry.real === undefined ? {} : { real: entry.real }), size: entry.size, mtimeMs: entry.mtimeMs, open,
         busy: open && model.dirs.get(path)?.loading === true, failed: open ? model.dirs.get(path)?.error?.message : undefined,
       });
       if (open) walk(path, depth + 1);
@@ -68,8 +68,9 @@ export const TITLES = { [EntryKind.LINK]: '指向工作目录外的链接，不�
 // longPress：触屏上按住一行打开 handlers.menu（Mac 用右键）。不设 touch-action，滚动照旧，滚动接管时收到 pointercancel 作废。
 // keyboard：滚动容器可以获得焦点，键盘才接得上（Mac）。
 // press：按下反馈（press.mjs），画行时问它这一行是不是正在按下的；consumed(event)：菜单消费掉的按下（gestures.mjs）。
+// menued()：Coda 的文件菜单开在哪个路径上（filemenu.mjs），画行时和 .sel 一样带上 .menued。handlers.menu 的第三个参数是那一行现在的矩形（长按给 iPhone 当菜单的锚点）。
 export function mountTree(el, model, handlers, {
-  draggable = true, longPress = false, keyboard = false, now = Date.now, press = null, consumed = () => false,
+  draggable = true, longPress = false, keyboard = false, now = Date.now, press = null, consumed = () => false, menued = () => null,
   rows: rowsOf = () => visibleRows(model), selected = () => model.selected, view = 'tree', title: showTitle = true,
 } = {}) {
   const title = document.createElement('div'), spacer = document.createElement('div'), win = document.createElement('div');
@@ -128,6 +129,7 @@ export function mountTree(el, model, handlers, {
     node.classList.add(row.kind);
     if (dead) node.classList.add('dead');
     if (row.path === selected()) node.classList.add('sel');
+    if (row.path === menued()) node.classList.add('menued');
     if (row.kind === EntryKind.DIR) node.setAttribute('aria-expanded', row.open);
     if (!dead && draggable) node.draggable = true;
     // 一份 DOM：箭头、图标、名字（iPhone 下面跟日期 · 大小）、Mac 的 meta、尾标；iPhone 的箭头用 CSS order 排到最后，两端各用 CSS 藏起另一端的那段。
@@ -177,19 +179,27 @@ export function mountTree(el, model, handlers, {
     if (row.kind === EntryKind.DIR) handlers.toggle(row.path);
     else if (row.kind === EntryKind.FILE) handlers.open(row.path);
   };
+  // 这个路径现在画在哪个节点上：长按等待的时间里列表可能重画过，按路径找。
+  const nodeOf = path => [...win.children].find(node => rows[node.dataset.i]?.type === 'entry' && rows[node.dataset.i].path === path);
   const gestures = mountGestures(el, {
     hit: event => rows[event.target.closest?.('.row')?.dataset.i],
     pressable: row => row.type === 'entry',
     activate,
     select: handlers.select && (row => handlers.select(row ? row.path : null)),
     direct: (event, row) => row.kind === EntryKind.DIR && !!event.target.closest?.('.chev'), // 展开箭头：展开或收起，选中不变
-    menu: (event, row) => handlers.menu(event, row),
+    menu: (event, row) => handlers.menu(event, row, nodeOf(row.path)?.getBoundingClientRect()),
     dragText: row => row.path,
     longPress,
     consumed,
   });
-  // 选中变了只在现有节点上切 .sel，不重建：双击的 dblclick 要落在还在容器里的节点上。
-  const mark = () => { for (const node of win.children) node.classList.toggle('sel', rows[node.dataset.i]?.path === selected() && rows[node.dataset.i]?.type === 'entry'); };
+  // 选中、菜单记号变了只在现有节点上切 .sel、.menued，不重建：双击的 dblclick 要落在还在容器里的节点上。
+  const mark = () => {
+    for (const node of win.children) {
+      const row = rows[node.dataset.i], path = row?.type === 'entry' ? row.path : undefined;
+      node.classList.toggle('sel', path !== undefined && path === selected());
+      node.classList.toggle('menued', path !== undefined && path === menued());
+    }
+  };
   // 滚到这一行能看见，只滚最少的距离；按行号算位置，不找节点（没画出来的行也行）。
   const reveal = index => {
     const top = (spacer.offsetTop || 0) + index * rowH;
@@ -231,7 +241,7 @@ export function mountTree(el, model, handlers, {
       const row = selected() === null ? undefined : rows.find(item => item.type === 'entry' && item.path === selected());
       if (row) activate(row);
     },
-    // 切会话时调用：长按的等待和吞点击的标记都属于上一个会话。
-    reset() { gestures.reset(); },
+    // 换会话、换根目录时调用：长按的等待、吞点击的标记和手里的行都属于上一个；下次 render() 之前画着的节点什么也点不到。
+    reset() { gestures.reset(); rows = []; },
   };
 }

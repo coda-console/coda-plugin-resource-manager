@@ -7,9 +7,9 @@ export const positionText = (path, startLine, endLine) => (endLine > startLine ?
 
 export const MESSAGES = {
   added: '已添加到输入框',
-  failed: '没能写入输入框，已复制',
-  tooLong: '选中内容太长，已复制',
-  copyFailed: '没能写入，也没能复制',
+  failed: '没能写入输入框，已拷贝',
+  tooLong: '选中内容太长，已拷贝',
+  copyFailed: '没能写入，也没能拷贝',
 };
 
 // link：连接层的 Link；copy(text)：复制到剪贴板；hint：view/hint.mjs 的提示。
@@ -40,11 +40,11 @@ export function createChat({ link, copy, hint }) {
   return {
     add,
     // 选中文字的菜单项。内容和位置在打开菜单前就取好了（selection），点菜单时不再读选区。
-    // 富文本预览（如 Markdown 预览模式）没有源码行号，仅提供「添加到聊天（内容）」和「复制」。
+    // 富文本预览（如 Markdown 预览模式）没有源码行号，仅提供「添加到聊天（内容）」和「拷贝」。
     selectionItems: ({ path, text, startLine, endLine }) => [
       { label: '添加到聊天（内容）', run: () => add(text, { block: true }) },
       ...(Number.isInteger(startLine) ? [{ label: '添加到聊天（位置）', run: () => add(positionText(path, startLine, endLine)) }] : []),
-      { label: '复制', run: () => copy(text) },
+      { label: '拷贝', run: () => copy(text) },
     ],
   };
 }

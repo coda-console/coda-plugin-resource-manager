@@ -1,11 +1,12 @@
 // 资源管理器的页面入口：消息收发、状态保留、工具栏和「更多」菜单、图标视图的进入和返回、搜索。状态在 model.mjs，渲染在 tree.mjs、grid.mjs、preview.mjs 和 info.mjs，菜单和提示在 menu.mjs 和 hint.mjs，滚动位置的恢复在 restore.mjs，
-// 文件名搜索的状态在 search.mjs、搜索框在 searchbar.mjs、「在目录中显示」在 locate.mjs。
+// 文件名搜索的状态在 search.mjs、搜索框在 searchbar.mjs、「在目录中显示」在 locate.mjs、文件交给 Coda 的行菜单在 filemenu.mjs。
 import { EXIT, paintBar, refitBar } from './bar.mjs';
 import { createChat } from './chat.mjs';
 import { connect } from './connection.mjs';
 import { infoText, sortName } from './format.mjs';
 import { h } from './dom.mjs';
 import { createExternalOpener } from './external.mjs';
+import { addressOf, createFileMenu } from './filemenu.mjs';
 import { mountGrid } from './grid.mjs';
 import { mountHint } from './hint.mjs';
 import { mountInfo } from './info.mjs';
@@ -46,6 +47,7 @@ const menu = mountMenu($('menu'), $('submenu'), { flyout: !isIOS, animate: isIOS
 let menuFrom = null; // 现在开着的菜单从哪里打开的：'browse'（目录树、图标视图的行）、'result'（搜索结果的行）、null（别的）；changed 时按它决定关不关
 const press = mountPress({ identity: () => `${model.session}\n${model.scope}`, consumed: menu.consumed });
 const chat = createChat({ link: conn.link, copy: text => coda.copy(text), hint });
+const fileMenu = createFileMenu({ coda, menu, press, onMark: () => { tree.select(); grid.select(); hits.select(); } });
 // 属性页和图标视图的上一层：iPhone 用原生返回（coda.back）；Mac 的客户端会替声明了返回的页面画一个带小箭头的导航，
 // 和侧栏标题重复，所以 Mac 和没有 coda.back 的环境一样，头部最左边自己放返回。
 const nativeBack = isIOS && typeof coda.back === 'function';
@@ -54,18 +56,18 @@ const tree = mountTree($('tree'), model, {
   toggle: path => model.toggle(path),
   more: path => model.loadMore(path),
   retry: path => model.retry(path),
-  menu: (event, row) => pathMenu(event, row),
+  menu: (event, row, box) => rowMenu(event, row, box),
   select: isIOS ? null : path => mouseSelect(path),
-}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed });
+}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, menued: () => fileMenu.marked('tree') });
 const grid = mountGrid($('grid'), model, {
   open: openFile,
   enter: path => enterDir(path),
   more: path => model.loadMore(path),
   retry: path => model.retry(path),
-  menu: (event, cell) => pathMenu(event, cell),
+  menu: (event, cell, box) => rowMenu(event, cell, box),
   back: nativeBack ? null : () => leaveDir(),
   select: isIOS ? null : path => mouseSelect(path),
-}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed });
+}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, menued: () => fileMenu.marked('grid') });
 const restore = createRestore(model, { tree, grid });
 const trail = createTrail();
 
@@ -91,9 +93,9 @@ const hits = mountTree(hitsEl, model, {
   open: path => openResult(path),
   toggle: path => revealResult(path, true), // 结果里的文件夹：同「在目录中显示」，然后展开它或进入它
   more() {}, retry() {},
-  menu: (event, row) => resultMenu(event, row),
+  menu: (event, row, box) => rowMenu(event, row, box, { result: true }),
   select: isIOS ? null : path => { if (search.select(path)) hits.select(); },
-}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, rows: () => search.rows(), selected: () => search.selected, view: 'search', title: false });
+}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, rows: () => search.rows(), selected: () => search.selected, view: 'search', title: false, menued: () => fileMenu.marked('search') });
 
 // 用户接管计数：浏览区上的 pointerdown、wheel、touchstart、keydown 各加一（点已选中的条目、点空白、右键和长按的起手都算，不管选中变没变）；
 // 经菜单、按钮执行的打开预览、属性页等在入口处另计一次。程序自己的展开、进入目录、滚动、选中都不经过这里。「在目录中显示」靠它判断用户有没有动过。
@@ -140,7 +142,7 @@ function clearSearch() {
 const preview = mountPreview($('preview'), {
   source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   canOpenInCoda: () => canHandOver(), openInCoda: path => external.request({ path, select: false, asked: true }), // 「用 Coda 打开」：预览本来就开着，退回时不动目录树的选中
-  // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
+  // iPhone 预览头部右边的 ⋯（刷新、拷贝路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
   back: isIOS ? null : closePreview,
   // 选中文字的右键菜单只有 Mac：iPhone 用系统的选区菜单。
@@ -156,8 +158,8 @@ const preview = mountPreview($('preview'), {
   copyEmail: email => {
     const mine = epoch;
     Promise.resolve().then(() => coda.copy(email)).then(
-      () => { if (mine === epoch) hint.show('已复制邮箱', { warn: false }); },
-      () => { if (mine === epoch) hint.show('没能复制邮箱'); },
+      () => { if (mine === epoch) hint.show('已拷贝邮箱', { warn: false }); },
+      () => { if (mine === epoch) hint.show('没能拷贝邮箱'); },
     );
   },
   openRelative: relPath => openFile(relPath),
@@ -420,7 +422,7 @@ const toolbarItems = () => infoOpen ? [] : hasToolbar
     { id: 'hidden', label: '显示隐藏文件', icon: 'eye', kind: 'toggle', on: model.showHidden },
   ];
 // iPhone 树页顶部：返回（仅横屏）、根目录名、⋯。刷新、显示隐藏文件和排序都在 ⋯ 的菜单里。
-// 预览时和属性页一样只留返回（竖屏整条不显示）：标题和 ⋯ 在预览头部，⋯ 里只有刷新和复制路径。
+// 预览时和属性页一样只留返回（竖屏整条不显示）：标题和 ⋯ 在预览头部，⋯ 里只有刷新和拷贝路径。
 // 属性页上只留返回：竖屏有原生导航栏，整条工具条不显示；横屏导航栏隐藏，页面自己给返回（显示与否都由 style.css 的横屏媒体查询决定）。
 const MORE = { id: 'more', label: '更多', kind: 'button', glyph: 'ellipsis', iconOnly: true, menu: true };
 const phoneItems = () => infoOpen || mode() === 'preview' ? [EXIT] : [EXIT, { kind: 'title', label: model.ready ? dirTitle() : '', ...(model.ready && titleIsRoot() && model.root.project ? { root: { path: model.root.path, project: model.root.project } } : {}) }, MORE];
@@ -443,7 +445,7 @@ const TOOLBAR = { getBoundingClientRect: () => ({ right: window.innerWidth, bott
 const moreMenu = () => isIOS && mode() === 'preview' ? { items: [
   { label: '刷新', run: () => act('refresh') },
   ...(preview.canFind ? [{ label: '查找', run: () => preview.openFind() }] : []), // 只有显示着的文本有查找
-  { label: '复制路径', run: () => preview.copyPath() }, // 相对路径
+  { label: '拷贝路径', run: () => preview.copyPath() }, // 相对路径
 ] } : ({ items: [
   { label: '刷新', run: () => act('refresh') },
   { label: '显示隐藏文件', checked: model.showHidden, run: () => act('hidden') },
@@ -544,8 +546,28 @@ preview.onScroll(queueSave);
 preview.onScroll(menu.hide);
 
 // ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
+// 文件（含指向工作目录里文件的链接）用 Coda 的文件菜单，后面接我们的几项（filemenu.mjs）；文件夹、不能打开的条目、没有 coda.menu 时用下面自己画的两份。
+// box：那一行（那一格）的矩形。iPhone 把它给 Coda，菜单不盖住点的那个；Mac、拿不到时给点的位置。
+function rowMenu(event, row, box, { result = false } = {}) {
+  const own = () => (result ? resultMenu : pathMenu)(event, row);
+  if (row.kind !== EntryKind.FILE || typeof coda.menu !== 'function') return own();
+  const { path } = row;
+  fileMenu.show({
+    file: addressOf(model.root.path, row),
+    at: isIOS && box ? { x: box.left, y: box.top, width: box.width, height: box.height } : { x: event.clientX, y: event.clientY, width: 0, height: 0 },
+    view: result ? 'search' : model.view === View.ICONS ? 'grid' : 'tree',
+    path,
+    fallback: own,
+    items: [
+      { id: 'chat', label: '添加到聊天', icon: 'plus.bubble', run: taken(() => chat.add(path)) },
+      { id: 'copy', label: '拷贝相对路径', icon: 'doc.on.doc', run: taken(() => coda.copy(path)) },
+      ...(result ? [{ id: 'reveal', label: '在目录中显示', icon: 'folder', run: taken(() => revealResult(path)) }] : []),
+      { id: 'info', label: '属性', icon: 'info.circle', run: taken(() => openInfo(row)) },
+    ],
+  });
+}
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
-// 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有复制路径和属性。
+// 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有拷贝路径和属性。
 function pathMenu(event, row) {
   press.reset(); // 长按弹出菜单：按下反馈立即去掉
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER;
@@ -557,14 +579,14 @@ function pathMenu(event, row) {
   menu.open(event, { title: row.path, detail: dead ? undefined : infoText(row) || undefined, items: [
     ...open,
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(row.path)) }]),
-    { label: '复制相对路径', run: taken(() => coda.copy(row.path)) },
-    { label: '复制绝对路径', run: taken(() => coda.copy(`${model.root.path}/${row.path}`)) },
+    { label: '拷贝相对路径', run: taken(() => coda.copy(row.path)) },
+    { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${row.path}`)) },
     { separator: true },
     { label: '属性', run: taken(() => openInfo(row)) },
   ] });
 }
 
-// 结果的行菜单：同目录树（打开、添加到聊天、复制路径、属性），另加「在目录中显示」。
+// 结果的行菜单：同目录树（打开、添加到聊天、拷贝路径、属性），另加「在目录中显示」。
 // 菜单是按打开菜单时那一行的路径和来源（结果）做的：菜单开着时结果被换掉，执行的操作仍按那时的路径，来源仍算结果。
 // iPhone 轻点就是打开，菜单里不放「打开」。
 function resultMenu(event, row) {
@@ -576,8 +598,8 @@ function resultMenu(event, row) {
   menu.open(event, { title: path, items: [
     ...open,
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(path)) }]),
-    { label: '复制相对路径', run: taken(() => coda.copy(path)) },
-    { label: '复制绝对路径', run: taken(() => coda.copy(`${model.root.path}/${path}`)) },
+    { label: '拷贝相对路径', run: taken(() => coda.copy(path)) },
+    { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${path}`)) },
     { separator: true },
     { label: '在目录中显示', run: taken(() => revealResult(path)) },
     { label: '属性', run: taken(() => openInfo(row)) },
@@ -770,6 +792,7 @@ function onSession(data) {
   preview.close();
   closeInfo(false, true);
   menu.hide();
+  fileMenu.invalidate();
   tree.reset();
   grid.reset();
   hits.reset();
@@ -792,7 +815,7 @@ function onSession(data) {
 
 function onRoot(data) {
   const before = model.root;
-  if (data.state !== before?.state || data.path !== before?.path) { menu.hide(); intent = null; endRunning(); } // 开着的菜单里的路径是旧根目录下的；换根目录不播过渡
+  if (data.state !== before?.state || data.path !== before?.path) { menu.hide(); fileMenu.invalidate(); tree.reset(); grid.reset(); hits.reset(); intent = null; endRunning(); } // 开着的菜单、画着的行和按着的长按指的都是旧根目录下的；换根目录不播过渡
   if (data.state !== RootState.READY || before?.path !== data.path) { cancelExternal(); closeInfo(false, true); } // 属性页看的是旧根目录下的路径
   const scope = model.scope;
   if (data.state !== RootState.READY) { search.suspend(); locator.cancel(); } // 根目录暂不可用：取消在途搜索，丢掉结果，搜索词留着；定位作废（再就绪也不接着做）

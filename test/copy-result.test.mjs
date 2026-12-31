@@ -1,4 +1,4 @@
-// 写不进输入框时改成复制：等复制的结果再提示。剪贴板同步抛错、异步拒绝都提示「没能写入，也没能复制」；
+// 写不进输入框时改成复制：等复制的结果再提示。剪贴板同步抛错、异步拒绝都提示「没能写入，也没能拷贝」；
 // 等待期间会话换过（含 A→B→A）就不提示。真实的 app.mjs 和 chat.mjs，配假 DOM 和脚本化的假模块。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,9 +7,9 @@ import { deferred, flush } from './support/fake.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['a.txt'] };
-const FAILED = '没能写入输入框，已复制', NEITHER = '没能写入，也没能复制';
+const FAILED = '没能写入输入框，已拷贝', NEITHER = '没能写入，也没能拷贝';
 
-// 起一个 Mac 会话 s1；copy 由用例给。选「添加到聊天」并让写草稿失败，返回之后页面进入「复制」。
+// 起一个 Mac 会话 s1；copy 由用例给。选「添加到聊天」并让写草稿失败，返回之后页面进入「拷贝」。
 async function start(t, copy) {
   const ctx = await openTree(t, { platform: 'mac', listing, coda: { copy } });
   ctx.host.session('s1', '/work');
@@ -23,7 +23,7 @@ async function addAndFail({ page, host }) {
   await flush();
 }
 
-test('复制成功：提示「没能写入输入框，已复制」，警告样式', async t => {
+test('复制成功：提示「没能写入输入框，已拷贝」，警告样式', async t => {
   const copies = [];
   const ctx = await start(t, text => { copies.push(text); });
   await addAndFail(ctx);
@@ -32,7 +32,7 @@ test('复制成功：提示「没能写入输入框，已复制」，警告样�
   assert.ok(ctx.page.hint.classList.contains('warn'));
 });
 
-test('复制同步抛错：提示「没能写入，也没能复制」，不说已复制', async t => {
+test('复制同步抛错：提示「没能写入，也没能拷贝」，不说已拷贝', async t => {
   const ctx = await start(t, () => { throw new Error('剪贴板不可用'); });
   await addAndFail(ctx);
   assert.ok(visible(ctx.page.hint));
@@ -40,13 +40,13 @@ test('复制同步抛错：提示「没能写入，也没能复制」，不说�
   assert.ok(ctx.page.hint.classList.contains('warn'));
 });
 
-test('复制异步拒绝：同样提示「没能写入，也没能复制」', async t => {
+test('复制异步拒绝：同样提示「没能写入，也没能拷贝」', async t => {
   const ctx = await start(t, () => Promise.reject(new Error('被拒绝')));
   await addAndFail(ctx);
   assert.equal(ctx.page.hint.textContent, NEITHER);
 });
 
-test('等复制的结果：还没回答时不提示，回答成功才提示已复制', async t => {
+test('等复制的结果：还没回答时不提示，回答成功才提示已拷贝', async t => {
   const pending = deferred();
   const ctx = await start(t, () => pending.promise);
   await addAndFail(ctx);

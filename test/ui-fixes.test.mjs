@@ -246,7 +246,7 @@ test('iPhone：Markdown 预览的 ⋯ 菜单里有「查找」，点了留在预
   await flush();
   assert.equal(byClass(ctx.page.preview, 'md').length, 1);
   ctx.page.preview.find(node => node.getAttribute('aria-label') === '更多')[0].dispatch('click');
-  assert.deepEqual(ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent), ['刷新', '查找', '复制路径']);
+  assert.deepEqual(ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent), ['刷新', '查找', '拷贝路径']);
   ctx.page.menu.find(node => node.textContent === '查找')[0].dispatch('click');
   assert.ok(previewShown(ctx.page), '没有切到源码');
   assert.equal(findBar(ctx.page).hidden, false);

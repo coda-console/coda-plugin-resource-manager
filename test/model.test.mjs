@@ -1,7 +1,7 @@
 // 页面状态层（view/model.mjs、view/tree.mjs 的纯部分）：请求与代次、目录替换、根目录状态、状态保留。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_PARALLEL, RESTORE_LIMIT, byteSize, parseState, putSession, trimState } from '../view/model.mjs';
+import { MAX_PARALLEL, RESTORE_LIMIT, View, byteSize, parseState, putSession, trimState } from '../view/model.mjs';
 import { visibleRows } from '../view/tree.mjs';
 import { flush } from './support/fake.mjs';
 import { entries, manual } from './support/page.mjs';
@@ -302,6 +302,44 @@ test('root 状态转换：ready → gone → ready 不清空展开状态，回�
   for (const request of after.slice(before)) t.reply(request, entries(request.path ? ['y'] : ['src/']));
   await flush();
   assert.deepEqual(t.model.dirs.get('src').entries.map(e => e.name), ['y']);
+});
+
+test('换根目录：旧条目马上丢掉，展开的留着照样读；旧根目录迟到的成功、失败、下一页都写不进新的', async () => {
+  const t = manual();
+  await ready(t, 1, ['src/', 'bad/', 'big/']);
+  t.model.toggle('big');
+  t.reply((await t.lists('big'))[0], entries(['p1'], 'c1'));
+  await flush();
+  t.model.loadMore('big');
+  t.model.toggle('src');
+  t.model.toggle('bad');
+  const [late] = await t.lists('src'), [failing] = await t.lists('bad'), page = (await t.lists('big'))[1];
+  assert.equal(page.cursor, 'c1');
+  const contents = () => [...t.model.dirs].map(([path, dir]) => [path, dir.entries.map(e => e.name), dir.loaded, dir.error]);
+  const empty = ['', 'big', 'src', 'bad'].map(path => [path, [], false, null]);
+  t.root(1, 'ready', '/s');
+  assert.deepEqual(contents(), empty, '没有旧条目');
+  assert.deepEqual([...t.model.expanded], ['big', 'src', 'bad']);
+  t.reply(late, entries(['old.txt']));
+  t.fail(failing, 'io_error');
+  t.reply(page, entries(['p2']));
+  await flush();
+  assert.deepEqual(contents(), empty);
+  for (const request of (await t.lists()).slice(-4)) t.reply(request, entries([`new-${request.path}`]));
+  await flush();
+  assert.deepEqual(contents(), ['', 'big', 'src', 'bad'].map(path => [path, [`new-${path}`], true, null]));
+});
+
+test('换根目录：图标视图里旧根目录那一层在途的读取也作废', async () => {
+  const t = manual();
+  t.model.view = View.ICONS;
+  await ready(t, 1, ['src/']);
+  t.model.enter('src');
+  const [late] = await t.lists('src');
+  t.root(1, 'ready', '/s');
+  t.reply(late, entries(['old.txt']));
+  await flush();
+  assert.deepEqual([...t.model.dirs.keys()], ['']);
 });
 
 test('session 清空树、选中和等待中的请求，展开状态换成这个会话保存的', async () => {

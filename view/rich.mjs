@@ -1,6 +1,6 @@
 // 富文本预览（Markdown、之后的 HTML）共用的东西，也是两者唯一的安全策略：
 // 1) 查找和选区共用的标签表、操作控件标记、<details> 遮挡判断；
-// 2) URL 分类（链接、图片）和相对路径校验，以及按分类结果建链接、图片、「复制邮箱」的节点；
+// 2) URL 分类（链接、图片）和相对路径校验，以及按分类结果建链接、图片、「拷贝邮箱」的节点；
 // 3) 围栏语言识别和代码块渲染。
 // 不依赖 selection.mjs 和 markdown.mjs（它们引用这里）。
 import { h } from './dom.mjs';
@@ -17,7 +17,7 @@ export const BLOCK_TAGS = new Set([
 ]);
 export const CELL_TAGS = new Set(['TD', 'TH']);
 
-// 标记富文本预览中不属于正文的操作控件（如「复制邮箱」按钮）：提取正文（标题锚点、选区复制/添加到聊天）和查找建索引时共用此区分。
+// 标记富文本预览中不属于正文的操作控件（如「拷贝邮箱」按钮）：提取正文（标题锚点、选区复制/添加到聊天）和查找建索引时共用此区分。
 export const RICH_UI_ATTR = 'data-rich-ui';
 
 const parentOf = node => node.parentNode ?? node.parent ?? null;
@@ -233,13 +233,13 @@ export function renderLink(labelNodes, target, title, handlers) {
         class: 'md-copy-email',
         [RICH_UI_ATTR]: '',
         'data-email': target.email,
-        'aria-label': `复制邮箱 ${target.email}`,
-        title: `复制邮箱：${target.email}`,
+        'aria-label': `拷贝邮箱 ${target.email}`,
+        title: `拷贝邮箱：${target.email}`,
         onclick: event => {
           event?.preventDefault?.();
           handlers.onCopyEmail?.(target.email);
         },
-      }, '复制邮箱'),
+      }, '拷贝邮箱'),
     )];
   }
   if (target?.kind === 'hash') {

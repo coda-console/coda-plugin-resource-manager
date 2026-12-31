@@ -69,7 +69,7 @@ test('链接：匹配上的才分类；指向工作目录内的显示成 dir/fil
   const searcher = make(tree), reply = await ask(searcher, tree, 'ln-');
   assert.deepEqual(Object.fromEntries(reply.results.map(item => [item.path, item])), {
     'ln-dead': { path: 'ln-dead', kind: 'link' }, 'ln-dir': { path: 'ln-dir', kind: 'dir', link: true },
-    'ln-file': { path: 'ln-file', kind: 'file', link: true }, 'ln-out': { path: 'ln-out', kind: 'link' },
+    'ln-file': { path: 'ln-file', kind: 'file', link: true, real: 'f.txt' }, 'ln-out': { path: 'ln-out', kind: 'link' },
   });
   assert.equal(tree.counts.realpath, 4, '只对匹配上的链接分类，zz 没有');
   assert.deepEqual(tree.order.readdir, ['/r', '/r/d'], '链接不进，d 只因为它自己是目录才进');

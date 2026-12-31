@@ -410,13 +410,13 @@ test('iPhone：预览头部 ⋯ 里有「查找」（只有显示着文本时）
   const items = () => ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent);
   await tap('img.png');
   more().dispatch('click');
-  assert.deepEqual(items(), ['刷新', '复制路径'], '图片没有「查找」');
+  assert.deepEqual(items(), ['刷新', '拷贝路径'], '图片没有「查找」');
   more().dispatch('click');
   ctx.host.back(1);
   await flush();
   await tap('a.txt');
   more().dispatch('click');
-  assert.deepEqual(items(), ['刷新', '查找', '复制路径']);
+  assert.deepEqual(items(), ['刷新', '查找', '拷贝路径']);
   ctx.page.menu.find(node => node.textContent === '查找')[0].dispatch('click');
   assert.equal(bar(ctx.page).hidden, false);
   assert.equal(document.activeElement, input(ctx.page));

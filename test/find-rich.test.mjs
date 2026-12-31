@@ -102,11 +102,11 @@ test('buildRichIndex：匹配可以跨行内节点（半句加粗）；顶层文
   assert.deepEqual(findRich(index, '句斜尾').list.length, 1);
 });
 
-test('buildRichIndex：带 data-rich-ui 的元素（复制邮箱按钮、占位、提示）不进表，里面的字搜不到', () => {
-  const root = el('div', null, el('p', null, '联系 ', el('span', null, el('button', { 'data-rich-ui': '' }, '复制邮箱')), '结束'));
+test('buildRichIndex：带 data-rich-ui 的元素（拷贝邮箱按钮、占位、提示）不进表，里面的字搜不到', () => {
+  const root = el('div', null, el('p', null, '联系 ', el('span', null, el('button', { 'data-rich-ui': '' }, '拷贝邮箱')), '结束'));
   const index = buildRichIndex(root);
   assert.equal(index.nodes.length, 2);
-  assert.deepEqual(findRich(index, '复制邮箱').list, []);
+  assert.deepEqual(findRich(index, '拷贝邮箱').list, []);
   assert.deepEqual(findRich(index, '联系 结束').list.length, 1, '按钮的位置不留痕迹');
 });
 

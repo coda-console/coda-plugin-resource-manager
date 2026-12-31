@@ -417,7 +417,7 @@ test('独立窗口里一样：太大的文字头部有按钮，二进制的提�
 // ---- 菜单 ----
 
 test('行菜单两端逐项（目录树、图标视图、搜索结果）：没有「打开方式」，白板也一样；iPhone 的菜单不以分隔线开头', async t => {
-  const rest = ['添加到聊天', '复制相对路径', '复制绝对路径', '属性'], dead = ['复制相对路径', '复制绝对路径', '属性'];
+  const rest = ['添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性'], dead = ['拷贝相对路径', '拷贝绝对路径', '属性'];
   const found = [...rest.slice(0, -1), '在目录中显示', '属性'], deadFound = [...dead.slice(0, -1), '在目录中显示', '属性'];
   const roots = { '/A': { 'dir/x.txt': { text: 'x' }, 'a.board.json': { text: '{}' }, 'out.txt': { text: '', entry: 'link' } } };
   const check = (page, node, expected, label) => {

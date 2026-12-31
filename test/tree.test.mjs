@@ -46,7 +46,7 @@ test('链接：指向内部的按目标显示并带 link，指向外部和失效
   assert.deepEqual(bare(page), [
     { name: 'real-dir', kind: 'dir' }, { name: 'to-dir', kind: 'dir', link: true },
     { name: 'dangling', kind: 'link' }, { name: 'real.txt', kind: 'file' },
-    { name: 'to-file', kind: 'file', link: true }, { name: 'to-outside', kind: 'link' },
+    { name: 'to-file', kind: 'file', link: true, real: 'real.txt' }, { name: 'to-outside', kind: 'link' },
   ]);
 });
 

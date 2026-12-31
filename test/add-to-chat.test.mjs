@@ -25,7 +25,7 @@ const b64 = text => Buffer.from(text).toString('base64');
 
 // ---- 行菜单 ----
 
-test('行菜单（Mac）：打开（文件夹写展开）、分隔线、添加到聊天、复制相对路径、复制绝对路径、分隔线、属性，顺序固定', async t => {
+test('行菜单（Mac）：打开（文件夹写展开）、分隔线、添加到聊天、拷贝相对路径、拷贝绝对路径、分隔线、属性，顺序固定', async t => {
   const { page } = await start(t, { platform: 'mac' });
   for (const [name, head, headShape] of [
     ['a.txt', ['打开'], ['BUTTON']],
@@ -33,17 +33,17 @@ test('行菜单（Mac）：打开（文件夹写展开）、分隔线、添加�
     ['in.txt', ['打开'], ['BUTTON']],
   ]) {
     rightClick(page, name);
-    assert.deepEqual(labels(page), [...head, '添加到聊天', '复制相对路径', '复制绝对路径', '属性'], name);
+    assert.deepEqual(labels(page), [...head, '添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性'], name);
     const shape = page.menu.children.map(node => node.tagName);
     assert.deepEqual(shape.slice(shape.indexOf('BUTTON')), [...headShape, 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'], '打开区、分隔线、三项、分隔线、属性');
   }
 });
 
-test('行菜单：link、other（不能打开的）没有「添加到聊天」，仍有复制和属性', async t => {
+test('行菜单：link、other（不能打开的）没有「添加到聊天」，仍有拷贝和属性', async t => {
   const { page } = await start(t, { platform: 'mac' });
   for (const name of ['out', 'sock']) {
     rightClick(page, name);
-    assert.deepEqual(labels(page), ['复制相对路径', '复制绝对路径', '属性'], name);
+    assert.deepEqual(labels(page), ['拷贝相对路径', '拷贝绝对路径', '属性'], name);
   }
 });
 
@@ -51,7 +51,7 @@ test('iPhone 长按出同样的菜单（没有「打开」）', async t => {
   const { page, tick } = await start(t);
   rowNamed(page, 'a.txt').dispatch('pointerdown', { pointerId: 1, isPrimary: true, clientX: 5, clientY: 6 });
   tick(500);
-  assert.deepEqual(labels(page), ['添加到聊天', '复制相对路径', '复制绝对路径', '属性']);
+  assert.deepEqual(labels(page), ['添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性']);
 });
 
 test('添加到聊天：发 add_text，路径是相对路径、block 为 false；成功提示「已添加到输入框」约 2 秒，普通样式', async t => {
@@ -74,14 +74,14 @@ test('添加到聊天：发 add_text，路径是相对路径、block 为 false�
 });
 
 for (const code of ['draft_failed', 'draft_too_long', 'io_error', 'no_root']) {
-  test(`添加失败（${code}）：改为复制同一段文字，提示「没能写入输入框，已复制」约 5 秒，警告样式`, async t => {
+  test(`添加失败（${code}）：改为复制同一段文字，提示「没能写入输入框，已拷贝」约 5 秒，警告样式`, async t => {
     const { page, host, tick } = await start(t, { platform: 'mac' });
     rightClick(page, 'src');
     choose(page, '添加到聊天');
     host.answer((await host.requests('add_text'))[0], { error: { code, message: '不行' } });
     await flush();
     assert.deepEqual(host.calls.copy, ['src']);
-    assert.equal(page.hint.textContent, '没能写入输入框，已复制');
+    assert.equal(page.hint.textContent, '没能写入输入框，已拷贝');
     assert.ok(page.hint.classList.contains('warn'));
     tick(4999);
     assert.ok(visible(page.hint));
@@ -98,7 +98,7 @@ test('添加超时（30 秒没有回答）也算失败：复制并提示', async
   tick(30_000);
   await flush();
   assert.deepEqual(host.calls.copy, ['a.txt']);
-  assert.equal(page.hint.textContent, '没能写入输入框，已复制');
+  assert.equal(page.hint.textContent, '没能写入输入框，已拷贝');
 });
 
 test('添加过程中换了会话：静默，不提示、不复制；新会话的提示也不被碰', async t => {
@@ -115,12 +115,12 @@ test('添加过程中换了会话：静默，不提示、不复制；新会话�
   assert.deepEqual(host.calls.copy, []);
 });
 
-test('复制相对路径、复制绝对路径照旧', async t => {
+test('拷贝相对路径、拷贝绝对路径照旧', async t => {
   const { page, host } = await start(t, { platform: 'mac' });
   rightClick(page, 'a.txt');
-  choose(page, '复制相对路径');
+  choose(page, '拷贝相对路径');
   rightClick(page, 'a.txt');
-  choose(page, '复制绝对路径');
+  choose(page, '拷贝绝对路径');
   assert.deepEqual(host.calls.copy, ['a.txt', '/work/a.txt']);
   assert.equal((await host.requests('add_text')).length, 0);
 });
@@ -145,11 +145,11 @@ async function previewOf(t, text = FILE_TEXT, options) {
   return { ...ctx, el, sel, rightClickSelection };
 }
 
-test('选中文字右键：三项菜单（内容、位置、复制），没有路径标题；单行位置是 路径:行', async t => {
+test('选中文字右键：三项菜单（内容、位置、拷贝），没有路径标题；单行位置是 路径:行', async t => {
   const { page, rightClickSelection } = await previewOf(t);
   assert.equal(rightClickSelection(4, 7), true);
   assert.ok(visible(page.menu));
-  assert.deepEqual(labels(page), ['添加到聊天（内容）', '添加到聊天（位置）', '复制']);
+  assert.deepEqual(labels(page), ['添加到聊天（内容）', '添加到聊天（位置）', '拷贝']);
   assert.equal(page.menu.find(node => node.classList.contains('menu-path')).length, 0);
   assert.equal(page.menu.find(node => node.tagName === 'HR').length, 0);
 });
@@ -165,7 +165,7 @@ test('内容和位置：内容 block 为 true，位置 block 为 false；选区�
   choose(page, '添加到聊天（位置）');
   assert.deepEqual(await addRequests(host), [{ text: 'two', block: true }, { text: 'a.txt:2-3', block: false }]);
   rightClickSelection(4, 7);
-  choose(page, '复制');
+  choose(page, '拷贝');
   assert.deepEqual(host.calls.copy, ['two']);
 });
 
@@ -206,7 +206,7 @@ test('不接管、走系统默认：没有选区、选区折叠、选区在正�
   assert.equal(visible(page.menu), false, '都没有弹自己的菜单');
 });
 
-test('消息超过上限：不发 add_text，直接复制，提示「选中内容太长，已复制」；位置照常能加', async t => {
+test('消息超过上限：不发 add_text，直接复制，提示「选中内容太长，已拷贝」；位置照常能加', async t => {
   const big = `${'x'.repeat(130 * 1024)}\n`;
   const { page, host, rightClickSelection } = await previewOf(t, big);
   rightClickSelection(0, big.length);
@@ -214,7 +214,7 @@ test('消息超过上限：不发 add_text，直接复制，提示「选中内�
   await flush();
   assert.equal((await host.requests('add_text')).length, 0, '没发');
   assert.deepEqual(host.calls.copy, [big]);
-  assert.equal(page.hint.textContent, '选中内容太长，已复制');
+  assert.equal(page.hint.textContent, '选中内容太长，已拷贝');
   assert.ok(page.hint.classList.contains('warn'));
   rightClickSelection(0, big.length);
   choose(page, '添加到聊天（位置）');
@@ -231,7 +231,7 @@ test('选中内容没超过消息上限、但接近：照常发；草稿放不�
   host.answer(request, { error: { code: 'draft_too_long', message: '草稿太长' } });
   await flush();
   assert.deepEqual(host.calls.copy, [text]);
-  assert.equal(page.hint.textContent, '没能写入输入框，已复制');
+  assert.equal(page.hint.textContent, '没能写入输入框，已拷贝');
 });
 
 test('切会话时关掉选中文字的菜单；预览滚动也关', async t => {
@@ -251,24 +251,24 @@ test('切会话时关掉选中文字的菜单；预览滚动也关', async t => 
 test('菜单关闭之后，留在手里的按钮不再响应（Escape、点外面、换成别的菜单都算关闭）', async t => {
   const { page, host } = await start(t, { platform: 'mac' });
   rightClick(page, 'a.txt');
-  const stale = menuButtons(page).find(node => node.textContent === '复制相对路径');
+  const stale = menuButtons(page).find(node => node.textContent === '拷贝相对路径');
   globalThis.document.emit({ type: 'keydown', key: 'Escape' });
   stale.dispatch('click');
   assert.deepEqual(host.calls.copy, [], 'Escape 之后');
 
   rightClick(page, 'a.txt');
-  const second = menuButtons(page).find(node => node.textContent === '复制相对路径');
+  const second = menuButtons(page).find(node => node.textContent === '拷贝相对路径');
   rightClick(page, 'src'); // 换成另一行的菜单
   second.dispatch('click');
   assert.deepEqual(host.calls.copy, [], '被换掉的菜单');
 
   rightClick(page, 'a.txt');
-  const outside = menuButtons(page).find(node => node.textContent === '复制绝对路径');
+  const outside = menuButtons(page).find(node => node.textContent === '拷贝绝对路径');
   globalThis.document.emit({ type: 'pointerdown', target: rowNamed(page, 'src') });
   outside.dispatch('click');
   assert.deepEqual(host.calls.copy, [], '点菜单外');
 
   rightClick(page, 'a.txt');
-  choose(page, '复制绝对路径');
+  choose(page, '拷贝绝对路径');
   assert.deepEqual(host.calls.copy, ['/work/a.txt'], '开着的菜单照常响应');
 });

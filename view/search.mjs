@@ -133,7 +133,7 @@ export function createSearch({ call, hidden, identity, onChange, timers = global
       if (cache?.shown !== shown) {
         cache = { shown, rows: shown.items.map(item => {
           const name = baseOf(item.path);
-          return { type: 'entry', path: item.path, name, depth: 0, kind: item.kind, link: item.link === true, open: false,
+          return { type: 'entry', path: item.path, name, depth: 0, kind: item.kind, link: item.link === true, ...(item.real === undefined ? {} : { real: item.real }), open: false,
             bold: matchSpan(name, shown.folded), place: dirOf(item.path) || '工作目录', chevron: false };
         }) };
       }

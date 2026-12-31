@@ -20,7 +20,7 @@ const openRowMenu = ({ page }) => {
   assert.ok(visible(page.menu), '行菜单开着');
 };
 
-test('树页：开着行菜单时收到有效的 changed，菜单关闭，复制绝对路径用不上旧路径', async t => {
+test('树页：开着行菜单时收到有效的 changed，菜单关闭，拷贝绝对路径用不上旧路径', async t => {
   const ctx = await startTree(t);
   openRowMenu(ctx);
   ctx.host.changed();

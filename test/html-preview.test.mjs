@@ -249,7 +249,7 @@ test('iPhone：⋯ 菜单里的「查找」打开查找条，留在 HTML 预览�
   ctx.page.tree.find(n => n.classList.contains('row') && n.textContent.includes('a.html'))[0].dispatch('click');
   await flush();
   ctx.page.preview.find(node => node.getAttribute('aria-label') === '更多')[0].dispatch('click');
-  assert.deepEqual(ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent), ['刷新', '查找', '复制路径']);
+  assert.deepEqual(ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent), ['刷新', '查找', '拷贝路径']);
   ctx.page.menu.find(node => node.textContent === '查找')[0].dispatch('click');
   stays(ctx.page);
   typeFind(ctx.page, 'foo');
