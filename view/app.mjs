@@ -439,14 +439,12 @@ if (isIOS) {
   $('bar').classList.add('exit-only'); // 只有返回的一条跟着返回走：竖屏整条不显示
 }
 
-// 「更多」菜单的内容只写这一处，两端的 ⋯ 共用：最上面是根目录名（worktree 写完整写法；图标视图进了文件夹、没在搜索时接上现在在哪），
-// 然后是刷新、显示隐藏文件、「显示」›；「显示」里是视图和排序，当前项有对勾。iPhone 预览头部的 ⋯ 是另一份。
-const menuTitle = () => (titleIsRoot() ? rootLabel(model.root) : [rootLabel(model.root), ...model.cwd.split('/')].join(' › '));
+// 「更多」菜单的内容只写这一处，两端的 ⋯ 共用：刷新、显示隐藏文件、「显示」›；「显示」里是视图和排序，当前项有对勾。iPhone 预览头部的 ⋯ 是另一份。
 const moreMenu = () => isIOS && mode() === 'preview' ? { items: [
   { label: '刷新', run: () => act('refresh') },
   ...(preview.canFind ? [{ label: '查找', run: () => preview.openFind() }] : []), // 只有显示着的文本有查找
   { label: '拷贝路径', run: () => preview.copyPath() }, // 相对路径
-] } : ({ title: menuTitle(), items: [
+] } : ({ items: [
   { label: '刷新', run: () => act('refresh') },
   { label: '显示隐藏文件', checked: model.showHidden, run: () => act('hidden') },
   { label: '显示', submenu: { items: [
@@ -720,8 +718,7 @@ function landed() {
 // 预览开着是 opened 不为空、且根目录就绪；没就绪时页面是说明区，路径为空。
 // 标题是当前目录名：根目录是根目录名（worktree 是「项目名 worktree-编号」，完整写法，文字由客户端排版）。
 // 搜索时结果盖住了图标视图的目录：标题是根目录名。
-const titleIsRoot = () => model.cwd === '' || model.view !== View.ICONS || searching();
-const dirTitle = () => (titleIsRoot() ? rootLabel(model.root) : model.cwd.slice(model.cwd.lastIndexOf('/') + 1));
+const dirTitle = () => (model.cwd === '' || model.view !== View.ICONS || searching() ? rootLabel(model.root) : model.cwd.slice(model.cwd.lastIndexOf('/') + 1));
 const previewOpen = () => model.ready && model.opened !== null;
 // 搜索本身不是一级：搜索模式下图标视图的目录层级不声明（搜索盖住了它们），从结果打开的预览和属性页要回到的那一页叫「搜索」（第 18.5 节的表）。
 function backPath() {

@@ -54,7 +54,7 @@ for (const platform of ['mac', 'ios']) {
     const { page } = ctx;
     ctx.more();
     assert.ok(visible(page.menu));
-    assert.deepEqual(page.menu.children.map(node => node.tagName), ['P', 'BUTTON', 'BUTTON', 'BUTTON'], '最上面是根目录名，下面只有三项，排序不平铺');
+    assert.deepEqual(page.menu.children.map(node => node.tagName), ['BUTTON', 'BUTTON', 'BUTTON'], '只有三项，排序不平铺');
     assert.deepEqual(items(page).map(node => node.textContent), ['刷新', '显示隐藏文件', '显示']);
     assert.deepEqual(items(page).map(node => node.getAttribute('role')), ['menuitem', 'menuitemcheckbox', 'menuitem']);
     assert.deepEqual(items(page).map(node => node.getAttribute('aria-haspopup')), [null, null, 'menu']);
@@ -72,7 +72,6 @@ for (const platform of ['mac', 'ios']) {
     assert.deepEqual(leaves.map(node => node.getAttribute('aria-checked')), ['true', 'false', 'true', 'false', 'false', 'false']);
     assert.deepEqual(leaves.map(node => node.find(n => n.tagName === 'SVG').length), [1, 0, 1, 0, 0, 0], '当前的视图（列表）和排序（名称）有对勾');
     assert.deepEqual(leaves.map(node => node.children.length), Array(6).fill(2), '每一项都留对勾的位置，文字才对齐');
-    assert.equal(part(page.menu, 'menu-path'), undefined, '下一层没有那一行');
   });
 
   test(`${side}：没有独立的排序按钮`, async t => {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { moreButton, openMore, shown, whereOf } from './support/more.mjs';
+import { moreButton, openMore, shown } from './support/more.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['dir/', 'a.txt', 'b.txt'], dir: ['x.txt'] };
@@ -354,7 +354,7 @@ test('切换视图：选「图标」整个菜单关闭，显示图标视图；�
   assert.ok(visible(page.tree) && !visible(page.grid), '换回列表');
 });
 
-test('iPhone 切换视图：下一层里选「图标」关闭菜单，菜单最上面仍是根目录名', async t => {
+test('iPhone 切换视图：下一层里选「图标」关闭菜单，换成图标视图', async t => {
   const { page, more, root } = await start(t, { platform: 'ios' });
   more();
   root('显示').dispatch('click');
@@ -362,7 +362,6 @@ test('iPhone 切换视图：下一层里选「图标」关闭菜单，菜单最�
   await flush();
   assert.equal(visible(page.menu), false);
   assert.ok(visible(page.grid));
-  assert.equal(whereOf(page), 'work');
 });
 
 test('shown 辅助：只数看得到的面板', async t => {

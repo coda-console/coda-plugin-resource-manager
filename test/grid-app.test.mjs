@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { openMore, pick, rowBack, whereOf } from './support/more.mjs';
+import { openMore, pick, rowBack } from './support/more.mjs';
 import { openTree } from './support/treehost.mjs';
 
 const FILES = Array.from({ length: 90 }, (_, i) => `f${String(i).padStart(2, '0')}.txt`);
@@ -127,19 +127,16 @@ test('长按的等待属于上一个会话：换会话后到点不弹菜单', as
 
 test('Mac：搜索框左边的返回回到上一层，根目录没有返回键；不声明原生返回', async t => {
   const { page, host } = await start(t, { back: true });
-  assert.equal(whereOf(page), 'A', '根目录：菜单最上面是根目录名');
   assert.equal(rowBack(page).hidden, true);
   await click(page, 'dir');
-  assert.equal(whereOf(page), 'A › dir');
   await click(page, 'inner');
-  assert.equal(whereOf(page), 'A › dir › inner');
   assert.equal(rowBack(page).hidden, false);
   rowBack(page).dispatch('click');
   await flush();
-  assert.equal(whereOf(page), 'A › dir');
+  assert.deepEqual(cells(page).map(node => node.textContent), ['inner', 'x.txt', 'y.txt']);
   rowBack(page).dispatch('click');
   await flush();
-  assert.equal(whereOf(page), 'A');
+  assert.ok(cellNamed(page, 'f00.txt'), '回到根目录');
   assert.equal(rowBack(page).hidden, true);
   assert.deepEqual(host.calls.back, [], 'Mac 不声明');
 });
@@ -147,17 +144,14 @@ test('Mac：搜索框左边的返回回到上一层，根目录没有返回键�
 test('iPhone：coda.back 声明上层的标题（由远到近，不含当前页），on(back) 按 steps 退几层', async t => {
   const { page, host } = await start(t, { platform: 'ios', back: true });
   assert.deepEqual(host.calls.back, [], '根目录：没有上层，不用声明');
-  assert.equal(whereOf(page), 'A');
   await click(page, 'dir');
   await click(page, 'inner');
   assert.deepEqual(host.calls.back.at(-1), ['A', 'dir']);
-  assert.equal(whereOf(page), 'A › dir › inner');
   assert.ok(rowBack(page).classList.contains('land-only'), '有原生返回：这一行的返回只在横屏出现');
   host.events.back({ steps: 1 });
   await flush();
   assert.deepEqual(cells(page).map(node => node.textContent), ['inner', 'x.txt', 'y.txt']);
   assert.deepEqual(host.calls.back.at(-1), ['A']);
-  assert.equal(whereOf(page), 'A › dir');
   await click(page, 'inner');
   host.events.back({ steps: 2 }); // 一次退两层
   await flush();
@@ -361,13 +355,15 @@ test('换会话回来：恢复 cwd 和它的滚动位置；排序变过则回到
   host.changed();
   await flush();
   scrollTo(page, ROW * 7);
+  await flush();
+  const inDir = cells(page).map(node => node.textContent);
   host.session('s2', '/A');
   await flush();
   assert.ok(cellNamed(page, 'f00.txt'), '新会话在根目录');
   assert.equal(body(page).scrollTop, 0);
   host.session('s1', '/A');
   await flush();
-  assert.equal(whereOf(page), 'A › dir', '回到 s1 的 cwd');
+  assert.deepEqual(cells(page).map(node => node.textContent), inDir, '回到 s1 的 cwd');
   assert.equal(body(page).scrollTop, ROW * 7);
 });
 

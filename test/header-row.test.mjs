@@ -5,7 +5,7 @@ import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { deferred, flush } from './support/fake.mjs';
 import { cellNamed, cellNames, doubleClick, GRID_LISTING, iconsState, press } from './support/finder.mjs';
-import { moreButton, openMore, pick, rowBack, whereOf } from './support/more.mjs';
+import { moreButton, openMore, pick, rowBack } from './support/more.mjs';
 import { box, found, hit, hitNamed, search, searchShown, startPhone, startSearch, type } from './support/searchhost.mjs';
 import { openTree, previewName } from './support/treehost.mjs';
 
@@ -23,7 +23,7 @@ async function screen(t, platform, name) {
 
 for (const platform of ['mac', 'ios']) {
   for (const name of Object.keys(SCREENS)) {
-    test(`${platform} ${name}：唯一的一行在浏览区最上面，返回、搜索框、⋯；返回的时机；菜单项相同`, async t => {
+    test(`${platform} ${name}：唯一的一行在浏览区最上面，返回、搜索框、⋯；返回的时机；菜单第一项是「刷新」，上面没有别的行`, async t => {
       const { page } = await screen(t, platform, name);
       assert.equal(page.browse.children[0], page.searchbar, '在面板前面，不跟内容一起滚');
       assert.deepEqual(page.searchbar.children.map(inRow), ['返回', 'sfield', '更多']);
@@ -32,6 +32,8 @@ for (const platform of ['mac', 'ios']) {
       if (platform === 'mac') assert.equal(visible(rowBack(page)), name === '图标视图进了文件夹', 'Mac 只在图标视图进了文件夹有返回');
       else assert.ok(rowBack(page).classList.contains('land-only'), 'iPhone 的返回只在横屏出现');
       openMore(page);
+      assert.equal(page.menu.children[0].textContent, '刷新');
+      assert.equal(page.menu.find(node => node.classList.contains('menu-path')).length, 0);
       assert.deepEqual(items(page), ['刷新', '显示隐藏文件', '显示']);
       assert.equal(moreButton(page).getAttribute('aria-expanded'), 'true');
       moreButton(page).dispatch('keydown', { key: 'Escape' });
@@ -39,16 +41,6 @@ for (const platform of ['mac', 'ios']) {
       assert.equal(moreButton(page).getAttribute('aria-expanded'), 'false');
     });
   }
-
-  test(`${platform} 菜单最上面：进了文件夹接上路径，正在搜索时不接，清空后又接上`, async t => {
-    const ctx = await screen(t, platform, '图标视图进了文件夹');
-    assert.equal(whereOf(ctx.page), 'A › dir');
-    await search(ctx, 'x', [hit('a.txt')]);
-    assert.equal(whereOf(ctx.page), 'A');
-    type(ctx.page, '');
-    await flush();
-    assert.equal(whereOf(ctx.page), 'A › dir');
-  });
 }
 
 test('Mac：图标视图里正在搜索时返回留在原处；有字时点它清空搜索、回到这个文件夹并把焦点交给图标视图；没字时退上一层', async t => {
@@ -120,13 +112,11 @@ test('换会话、换根目录：那一行不重建；搜索词照旧清空，�
   assert.deepEqual([box(page), rowBack(page), moreButton(page)], before);
   assert.equal(box(page).value, '');
   assert.equal(visible(page.menu), false);
-  assert.equal(whereOf(page), 'B');
   type(page, 'y');
   page.post({ type: 'root', generation: host.generation, state: 'ready', path: '/C', project: null });
   await flush();
   assert.deepEqual([box(page), rowBack(page), moreButton(page)], before);
   assert.equal(box(page).value, '');
-  assert.equal(whereOf(page), 'C');
 });
 
 for (const platform of ['mac', 'ios']) {

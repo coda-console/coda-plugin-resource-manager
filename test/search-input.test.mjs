@@ -5,7 +5,6 @@ import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { clickOn, cmd, press } from './support/finder.mjs';
 import { box, found, hit, hitNamed, hitNames, searchShown, search, selectedHits, startPhone, startSearch, type } from './support/searchhost.mjs';
-import { pick, whereOf } from './support/more.mjs';
 import { rowNamed } from './support/treehost.mjs';
 
 const hitsEl = page => page.search.find(node => node.classList.contains('shits'))[0];
@@ -314,17 +313,6 @@ test('按下反馈：先在目录树按下 a.txt，再搜到同一路径的结�
   assert.equal(treeRow.classList.contains('pressed'), true);
   await search(ctx, 'a', [hit('a.txt')]);
   assert.equal(hitNamed(ctx.page, 'a.txt').classList.contains('pressed'), false);
-});
-
-test('iPhone 菜单最上面：搜索时盖住了图标视图的目录，只写根目录名；清空后接回当前目录', async t => {
-  const ctx = await startPhone(t, { state: iconsRecord });
-  const title = () => whereOf(ctx.page);
-  assert.equal(title(), 'A › dir');
-  await search(ctx, 'x', results);
-  assert.equal(title(), 'A');
-  type(ctx.page, '');
-  await flush();
-  assert.equal(title(), 'A › dir');
 });
 
 test('搜索框 ↓：明确选中第一条，有旧选中时也一样（↓ 进结果 → 往下一条 → Esc 回搜索框 → 再按 ↓，选中的仍是第一条）', async t => {

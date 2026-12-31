@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { moreButton, rowBack, whereOf } from './support/more.mjs';
+import { moreButton, rowBack } from './support/more.mjs';
 import { openTree, rowNamed, rowsOf } from './support/treehost.mjs';
 
 const listing = { '': ['a.txt', '.git/', 'b.txt'], '.git': ['HEAD'] };
@@ -31,21 +31,6 @@ test('iPhone 那一行：返回（仅横屏）、搜索框、⋯；⋯ 是图标
   assert.equal(more.getAttribute('aria-expanded'), 'false');
   assert.deepEqual(page.searchbar.children.map(node => node.getAttribute('aria-label') ?? node.className), ['返回', 'sfield', '更多'], '返回、搜索框、⋯；没有「刷新」「显示隐藏文件」「排序」的按钮，它们在菜单里');
   assert.equal(visible(page.bar), false);
-});
-
-test('根目录名随会话变，菜单最上面跟着变；那一行的两个按钮一直是同一个节点', async t => {
-  const { page, host } = await start(t);
-  const [back, more] = [rowBack(page), moreButton(page)];
-  host.changed();
-  await flush();
-  host.session('s2', '/other/place');
-  await flush();
-  assert.equal(whereOf(page), 'place');
-  host.session('s3', '/');
-  await flush();
-  assert.equal(whereOf(page), '/');
-  assert.equal(rowBack(page), back);
-  assert.equal(moreButton(page), more);
 });
 
 test('根目录不可用时说明区盖住了那一行：说明下面的「刷新」照样发出协议刷新', async t => {
@@ -152,7 +137,7 @@ test('切会话时清掉 ⋯ 菜单；长按的路径菜单和 ⋯ 共用同一�
   assert.equal(visible(page.menu), false);
   more.dispatch('click');
   assert.deepEqual(items(page).map(node => node.textContent), MORE_ITEMS);
-  assert.equal(page.menu.find(node => node.classList.contains('menu-path'))[0].textContent, 'B', '⋯ 菜单最上面是现在的根目录名');
+  assert.equal(page.menu.find(node => node.classList.contains('menu-path')).length, 0, '行菜单顶上的路径不留到 ⋯ 菜单里');
 });
 
 test('⋯ 菜单贴在按钮下面、右对齐，并按安全区夹住', async t => {
@@ -265,7 +250,6 @@ test('菜单开着时根目录从不可用变成 ready：菜单关闭，再按�
   await flush();
   assert.equal(visible(page.menu), false);
   assert.equal(more.getAttribute('aria-expanded'), 'false');
-  assert.equal(whereOf(page), 'ready');
   more.dispatch('click');
   assert.ok(visible(page.menu));
   more.dispatch('click');

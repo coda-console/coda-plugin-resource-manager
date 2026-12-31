@@ -6,7 +6,7 @@ import test from 'node:test';
 import { activate } from '../main.mjs';
 import { loadApp } from './support/dom.mjs';
 import { checkoutOf, deferred, fakeCoda, tempDir, waitFor } from './support/fake.mjs';
-import { openMore, pick, rowBack, whereOf } from './support/more.mjs';
+import { openMore, pick, rowBack } from './support/more.mjs';
 
 const body = page => page.grid.find(node => node.classList.contains('gbody'))[0];
 const names = page => page.grid.find(node => node.classList.contains('gi')).map(node => node.textContent);
@@ -47,7 +47,6 @@ test('真实模块：单击文件夹列出它的内容，Mac 返回回到根目�
   assert.deepEqual(names(page), ['deeper', 'inner.txt']);
   dbl(cell(page, 'deeper'));
   await waitFor(() => names(page).includes('deep.txt'), '进入 sub/deeper');
-  assert.equal(whereOf(page), 'repo › sub › deeper');
   rowBack(page).dispatch('click');
   await waitFor(() => names(page).includes('inner.txt'), '回到 sub');
   rowBack(page).dispatch('click');

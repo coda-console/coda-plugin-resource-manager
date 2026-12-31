@@ -6,13 +6,6 @@ const buttons = node => node.find(child => child.tagName === 'BUTTON');
 export const rowBack = page => page.searchbar.find(node => node.getAttribute('aria-label') === '返回')[0];
 export const moreButton = page => page.searchbar.find(node => node.getAttribute('aria-label') === '更多')[0];
 export const openMore = page => moreButton(page).dispatch('click');
-// 「⋯」菜单最上面那一行写着根目录名和图标视图现在在哪：开一下、读出来、再关上。
-export function whereOf(page) {
-  openMore(page);
-  const text = page.menu.find(node => node.classList.contains('menu-path'))[0].textContent;
-  openMore(page);
-  return text;
-}
 // 现在看得到的按钮：根面板和（开着的）侧面板。
 export const shown = page => [...buttons(page.menu), ...(visible(page.submenu) ? buttons(page.submenu) : [])];
 const named = (page, label) => shown(page).find(node => node.textContent === label);

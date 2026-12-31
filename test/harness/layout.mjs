@@ -139,6 +139,7 @@ async function start() {
   // 会话 W：worktree 会话，目录名是 UUID（同 Coda 给会话建的那种）；项目名不从目录里读，由 server.mjs 的 agents 替身给（第五个参数）。
   await mkdir(wtDir, { recursive: true });
   await writeFile(join(wtDir, 'README.md'), 'x\n');
+  await mkdir(join(wtDir, 'docs'));
 
   const server = launch('harness 服务', process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url)), fixture, bulkRoot, '0', wtDir, WT_PROJECT], { stdio: ['ignore', 'pipe', 'inherit'] });
   serverUrl = await within(Promise.race([server.early, new Promise(resolve => server.stdout.on('data', data => { const m = /http:\/\/\S+/.exec(String(data)); if (m) resolve(m[0]); }))]), STARTUP_MS, 'harness 服务启动');
@@ -402,15 +403,15 @@ try {
   const OLD_WIDTH = { mac: 150, ios: 158 };
   const boxOf = id => `(() => { const m = document.getElementById('${id}'), r = m.getBoundingClientRect(), items = [...m.querySelectorAll('button')];
     const nameOf = x => [...x.children].find(c => !c.classList.contains('check') && !c.classList.contains('sub-arrow'));
-    return { shown: !m.hidden, where: m.querySelector('.menu-path')?.textContent ?? null, shape: [...m.children].map(x => x.tagName), heads: [...m.querySelectorAll('.menu-head')].map(x => x.textContent), headLefts: [...m.querySelectorAll('.menu-head')].map(x => Math.round([...x.children].find(c => !c.classList.contains('check')).getBoundingClientRect().left * 10) / 10),
+    return { shown: !m.hidden, shape: [...m.children].map(x => x.tagName), heads: [...m.querySelectorAll('.menu-head')].map(x => x.textContent), headLefts: [...m.querySelectorAll('.menu-head')].map(x => Math.round([...x.children].find(c => !c.classList.contains('check')).getBoundingClientRect().left * 10) / 10),
       items: items.map(x => ({ name: x.textContent, role: x.getAttribute('role'), checked: x.getAttribute('aria-checked'), mark: x.querySelector('.check:not(.back) svg') !== null, back: x.classList.contains('menu-back'),
         arrow: x.querySelector('.sub-arrow svg') !== null, popup: x.getAttribute('aria-haspopup'), expanded: x.getAttribute('aria-expanded'), h: x.getBoundingClientRect().height, textLeft: Math.round(nameOf(x).getBoundingClientRect().left * 10) / 10 })),
       left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight, width: Math.round((r.right - r.left) * 10) / 10, scrolls: m.scrollHeight > m.clientHeight + 1 }; })()`;
   const menuBox = boxOf('menu'), subBox = boxOf('submenu');
   const inSafe = (p, { sl = 0, sr = 0, sb = 0 } = {}) => p.left >= sl && p.right <= p.w - sr && p.top >= 0 && p.bottom <= p.h - sb + 0.5;
   const aligned = p => new Set(p.items.map(x => x.textLeft)).size === 1; // 有对勾位的项，文字都从同一处开始
-  // 第一层：最上面一行根目录名，下面三个项，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
-  const rootOk = (p, { hidden = false, ...safe } = {}) => p.shown && JSON.stringify(p.shape) === '["P","BUTTON","BUTTON","BUTTON"]' && p.where === 'demo-project' && JSON.stringify(p.items.map(x => x.name)) === JSON.stringify(ROOT_NAMES)
+  // 第一层：三个项，上面没有别的行，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
+  const rootOk = (p, { hidden = false, ...safe } = {}) => p.shown && JSON.stringify(p.shape) === '["BUTTON","BUTTON","BUTTON"]' && JSON.stringify(p.items.map(x => x.name)) === JSON.stringify(ROOT_NAMES)
     && p.items.map(x => x.role).join() === 'menuitem,menuitemcheckbox,menuitem' && JSON.stringify(p.items.map(x => x.checked)) === JSON.stringify([null, String(hidden), null])
     && JSON.stringify(p.items.map(x => x.mark)) === JSON.stringify([false, hidden, false]) && JSON.stringify(p.items.map(x => x.arrow)) === '[false,false,true]'
     && JSON.stringify(p.items.map(x => x.popup)) === '[null,null,"menu"]' && aligned(p) && inSafe(p, safe);
@@ -1136,9 +1137,8 @@ try {
   await clickCell(LONG_DIR);
   await until(inDir(LONG_SUB), '进入长目录名');
   await openMore('mac');
-  const where = await evaluate(`(() => { const p = document.querySelector('#menu .menu-path'), m = document.getElementById('menu').getBoundingClientRect();
-    return { text: p.textContent, lines: Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)), inside: m.left >= 0 && m.right <= innerWidth && m.bottom <= innerHeight, overflow: p.scrollWidth - p.clientWidth }; })()`);
-  check('图标视图：「⋯」菜单最上面是根目录名加现在的路径，长了折行，菜单不超出页面', where.text === `demo-project › docs › ${LONG_DIR}` && where.lines >= 2 && where.inside && where.overflow <= 0, JSON.stringify(where));
+  const nested = await evaluate(menuBox);
+  check('图标视图进了文件夹：「⋯」菜单第一项是「刷新」，上面没有别的行', rootOk(nested), JSON.stringify(nested));
   await shoot('grid-mac-nested-menu');
   await openMore('mac');
   await shoot('grid-mac-nested');
@@ -2533,19 +2533,16 @@ try {
   await openFile('mac', 'light', 'session=A&path=notes.txt', 'mac');
   check('Mac 280 点的独立窗口（file.html）：头部照样有「拷贝路径」', await evaluate(`document.querySelector('.phead button[aria-label="拷贝路径"]').getClientRects().length > 0`));
 
-  // ---- worktree 的根目录名（会话 W：目录名 UUID，Coda 里的项目名取长的）：写在「⋯」菜单最上面，不省略，长了折行 ----
+  // ---- worktree 的根目录名（会话 W：目录名 UUID，Coda 里的项目名取长的）：写在 iPhone 系统返回的路径里 ----
   // 真实的 queryRoot 从 checkout.projectId 和 agents 的项目列表（server.mjs 的替身）取项目名，页面收到的 root 消息带 project。
   {
     await fetch(`${serverUrl}ctl?action=session:W`);
     const full = `${WT_PROJECT} worktree-${WT_UUID.slice(0, 4)}`;
-    for (const [platform, size, label] of [['mac', 'mac', 'Mac 280 点'], ['mac', 'narrow', 'Mac 200 点'], ['ios', 'portrait', 'iPhone 竖屏']]) {
-      await open(size, platform, 'light');
-      await openMore(platform);
-      const where = await evaluate(`(() => { const p = document.querySelector('#menu .menu-path'), m = document.getElementById('menu').getBoundingClientRect();
-        return { text: p.textContent, lines: Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)), inside: m.left >= 0 && m.right <= innerWidth && m.top >= 0 && m.bottom <= innerHeight, overflow: p.scrollWidth - p.clientWidth, page: document.documentElement.scrollWidth - innerWidth }; })()`);
-      check(`${label}：菜单最上面是完整的「${full}」（${where.lines} 行），不省略，菜单不超出页面`, where.text === full && where.inside && where.overflow <= 0 && where.page <= 0, JSON.stringify(where));
-      await shoot(`worktree-${platform}-${size}-menu`);
-    }
+    await openGrid('portrait', 'ios', 'light');
+    await clickCell('docs');
+    await until(`window.__backs?.length > 0`, '进入 docs，声明了返回路径');
+    const backs = await evaluate(`window.__backs`);
+    check(`iPhone：系统返回的路径是完整的「${full}」`, JSON.stringify(backs.at(-1)) === JSON.stringify([full]), JSON.stringify(backs));
     await fetch(`${serverUrl}ctl?action=session:A`);
   }
 

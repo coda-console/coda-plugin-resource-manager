@@ -205,7 +205,7 @@ if (config.embed) window.coda.embed = async url => {
 // ---- 服务 ----
 
 const MIME = { '.xhtml': 'application/xhtml+xml', '.wav': 'audio/wav', '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.png': 'image/png', '.md': 'text/markdown', '.txt': 'text/plain' };
-const requests = []; // { file, method, range }
+const requests = []; // { file, method, range, done }：done 是回应有没有发完
 const refuse = new Set(); // 这些文件的整份读取回 500
 const down = new Set(); // 这些文件怎么读都是 403
 let late = null; // 不为 null 时图片的回应先扣着
@@ -217,7 +217,9 @@ function serveFile(req, res, url) {
   const last = parts.at(-1);
   if (last.startsWith('~')) parts[parts.length - 1] = last.slice(1); // 文件自己的地址：最后一段不是原样的文件名
   const name = parts.join('/'), data = files[name];
-  requests.push({ file: name, method: req.method, range: req.headers.range ?? null });
+  const entry = { file: name, method: req.method, range: req.headers.range ?? null, done: false };
+  requests.push(entry);
+  res.on('close', () => { entry.done = res.writableFinished; });
   if (down.has(name)) return void res.writeHead(403).end();
   if (refuse.has(name) && req.method === 'GET' && !req.headers.range) return void res.writeHead(500).end();
   if (data === undefined) return void res.writeHead(404).end();
@@ -284,12 +286,27 @@ const evaluate = async expression => {
   if (exceptionDetails) throw new Error(`页面脚本出错：${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
   return result.value;
 };
+// 超时时写进报错的页面状态：先取前 5 张图，再数 1 秒里出了几帧。
+const PAGE_STATE = `new Promise(resolve => {
+  const imgs = [...document.querySelectorAll('img')].slice(0, 5).map(i => { const r = i.getBoundingClientRect(); return { src: i.getAttribute('src'), loading: i.loading, complete: i.complete, naturalWidth: i.naturalWidth, box: [r.x, r.y, r.width, r.height].map(Math.round) }; });
+  const page = { readyState: document.readyState, visibility: document.visibilityState, imgs, text: document.body.innerText.slice(0, 200), errors: window.__errors };
+  let frames = 0, counting = true;
+  const tick = () => { if (counting) { frames++; requestAnimationFrame(tick); } };
+  requestAnimationFrame(tick);
+  setTimeout(() => { counting = false; resolve({ ...page, framesIn1s: frames }); }, 1000);
+})`;
+// 等图的超时怎么读：图有 src、complete 是 false、最后的请求里没有它，是懒加载没触发；请求在、done 是 false，是请求挂着；
+// naturalWidth 对、readyState 不是 complete，是页面没载完。
 const until = async (expression, what) => {
-  const deadline = Date.now() + WAIT_MS;
+  const started = Date.now(), seconds = () => ((Date.now() - started) / 1000).toFixed(1);
+  let failed = null; // 轮询里最后一次出错：时刻和原因（页面不应答也算）
   for (;;) {
-    const value = await evaluate(expression).catch(() => false);
+    const value = await evaluate(expression).catch(error => { failed = `第 ${seconds()} 秒 ${error.message}`; return false; });
     if (value) return value;
-    if (Date.now() >= deadline) throw new Error(`等不到：${what}（等了 ${WAIT_MS / 1000} 秒）；页面现在：${JSON.stringify(await evaluate(`[document.body.innerText.slice(0, 200), window.__errors]`).catch(() => null))}${thrown.join(' | ')}`);
+    if (Date.now() - started >= WAIT_MS) {
+      const waited = seconds(), page = await evaluate(PAGE_STATE).catch(error => error.message);
+      throw new Error(`等不到：${what}（等了 ${waited} 秒，第 ${seconds()} 秒取到状态）；轮询最后一次出错：${failed}；页面现在：${JSON.stringify(page)}；最后的请求：${JSON.stringify(requests.slice(-10))}${thrown.join(' | ')}`);
+    }
     await wait(50);
   }
 };
