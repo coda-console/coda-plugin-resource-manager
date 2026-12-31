@@ -391,10 +391,10 @@ test('切显示方式要重读、读得慢：读到以后就记，不等滚动�
   assert.equal((await ui.save()).mode, '3d');
 });
 
-test('一条细栏：没有文件名、路径和复制路径；「查找」只在有可查找的文字时有，⌘F 打开', async t => {
+test('一条细栏：没有文件名、路径和拷贝路径；「查找」只在有可查找的文字时有，⌘F 打开', async t => {
   const ui = await tab(t, { platform: 'mac', files: { 'a.txt': 'one\ntwo\n' } });
   assert.equal(ui.meta(), '2 行 · 8 B');
-  assert.equal(ui.button('复制路径'), undefined);
+  assert.equal(ui.button('拷贝路径'), undefined);
   assert.equal(ui.page.preview.find(el => el.classList.contains('pname')).length, 0);
   assert.ok(visible(ui.button('查找')));
   let prevented = false;

@@ -182,15 +182,15 @@ test('iPhone：轻点打开文件；打开时不设 selected', async t => {
   assert.deepEqual(ctx.host.calls.open, [], '页内预览，不推入文件页');
 });
 
-test('行菜单（Mac 右键）：打开、添加到聊天、复制路径、在目录中显示、属性；链接和 other 没有打开和添加到聊天', async t => {
+test('行菜单（Mac 右键）：打开、添加到聊天、拷贝路径、在目录中显示、属性；链接和 other 没有打开和添加到聊天', async t => {
   const ctx = await startSearch(t);
   await search(ctx, 'x', [hit('dir/x.txt'), hit('to', 'link')]);
   hitNamed(ctx.page, 'dir/x.txt').dispatch('contextmenu', { clientX: 5, clientY: 5 });
   const labels = () => ctx.page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent);
-  assert.deepEqual(labels(), ['打开', '添加到聊天', '复制相对路径', '复制绝对路径', '在目录中显示', '属性']);
+  assert.deepEqual(labels(), ['打开', '添加到聊天', '拷贝相对路径', '拷贝绝对路径', '在目录中显示', '属性']);
   assert.equal(ctx.page.menu.find(node => node.classList.contains('menu-path'))[0].textContent, 'dir/x.txt');
   hitNamed(ctx.page, 'to').dispatch('contextmenu', { clientX: 5, clientY: 5 });
-  assert.deepEqual(labels(), ['复制相对路径', '复制绝对路径', '在目录中显示', '属性']);
+  assert.deepEqual(labels(), ['拷贝相对路径', '拷贝绝对路径', '在目录中显示', '属性']);
 });
 
 test('菜单开着时结果被换掉：再执行「打开」仍按打开菜单时那一行的路径', async t => {
@@ -488,7 +488,7 @@ const resultMenu = async (ctx, text = 'x') => {
   await search(ctx, text, [hit('dir/x.txt')]);
   hitNamed(ctx.page, 'dir/x.txt').dispatch('contextmenu', { clientX: 5, clientY: 5 });
   assert.equal(visible(ctx.page.menu), true);
-  return ctx.page.menu.find(node => node.textContent === '复制相对路径')[0];
+  return ctx.page.menu.find(node => node.textContent === '拷贝相对路径')[0];
 };
 
 test('清空搜索词（输入框清空、全是空白、清除按钮、Esc）：结果行的菜单关掉，之后 changed 也不会留着它，旧菜单项点了不执行', async t => {

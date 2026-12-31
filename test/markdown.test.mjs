@@ -208,13 +208,13 @@ test('mountPreview：Markdown 预览里 openFind 留在预览并打开查找条�
   assert.equal(broken.canFind, false);
 });
 
-test('chat.selectionItems：Markdown 预览选区无行号时只提供「添加到聊天（内容）」和「复制」', () => {
+test('chat.selectionItems：Markdown 预览选区无行号时只提供「添加到聊天（内容）」和「拷贝」', () => {
   const chat = createChat({ link: { generation: 1, size: () => 10, call: async () => ({}) }, copy: () => {}, hint: { show: () => {} } });
   const mdItems = chat.selectionItems({ path: 'README.md', text: '选中一段文字' });
-  assert.deepEqual(mdItems.map(i => i.label), ['添加到聊天（内容）', '复制']);
+  assert.deepEqual(mdItems.map(i => i.label), ['添加到聊天（内容）', '拷贝']);
 
   const codeItems = chat.selectionItems({ path: 'README.md', text: 'line1', startLine: 1, endLine: 1 });
-  assert.deepEqual(codeItems.map(i => i.label), ['添加到聊天（内容）', '添加到聊天（位置）', '复制']);
+  assert.deepEqual(codeItems.map(i => i.label), ['添加到聊天（内容）', '添加到聊天（位置）', '拷贝']);
 });
 
 test('独立 file 视图打开 Markdown 也默认渲染富文本并支持切换源码', async t => {
@@ -407,9 +407,9 @@ test('富文本右键复制和添加到聊天保留跨块换行与 <br> 换行',
   // 验证 clippedRichSelection 保留跨块换行
   assert.equal(clippedRichSelection(md)?.text, '安装\n运行命令');
 
-  // 验证右键菜单的「添加到聊天（内容）」和「复制」都收到带换行的文字
+  // 验证右键菜单的「添加到聊天（内容）」和「拷贝」都收到带换行的文字
   md.dispatch('contextmenu', { clientX: 10, clientY: 10 });
-  assert.deepEqual(menuItems?.map(i => i.label), ['添加到聊天（内容）', '复制']);
+  assert.deepEqual(menuItems?.map(i => i.label), ['添加到聊天（内容）', '拷贝']);
   await menuItems[0].run();
   menuItems[1].run();
   assert.deepEqual(added, [{ text: '安装\n运行命令', block: true }]);
@@ -585,7 +585,7 @@ test('列表续行（无缩进与缩进两格）不被误收为引用定义，�
   assert.equal(byTag(uls5[1], 'li')[0]?.textContent, 'Inner\nfirst detail\ncontinued detail', '无缩进续行应保留在内层 li 中');
 });
 
-test('独立文件窗口：相对链接经 coda.open 新开 file 视图、mailto 提供可见「复制邮箱」按钮、外链失败显示原因', async t => {
+test('独立文件窗口：相对链接经 coda.open 新开 file 视图、mailto 提供可见「拷贝邮箱」按钮、外链失败显示原因', async t => {
   const opened = [], copied = [];
   const doc = '# 首页\n\n[指南](./guide.md) [联系](mailto:a@example.com) [外链](https://example.com)\n';
   const page = await loadFileApp(t, {
@@ -622,12 +622,12 @@ test('独立文件窗口：相对链接经 coda.open 新开 file 视图、mailto
 
   assert.equal(links.some(a => a.getAttribute('href')?.startsWith('mailto:')), false, '不渲染为普通 mailto 跳转链接');
   const copyBtn = byClass(page.preview, 'md-copy-email')[0];
-  assert.equal(copyBtn?.textContent, '复制邮箱', '点按前提供明确可识别的「复制邮箱」按钮');
+  assert.equal(copyBtn?.textContent, '拷贝邮箱', '点按前提供明确可识别的「拷贝邮箱」按钮');
   copyBtn.dispatch('click');
   await flush();
-  assert.deepEqual(copied, ['a@example.com'], '点「复制邮箱」应复制纯邮箱地址而不调 coda.open');
+  assert.deepEqual(copied, ['a@example.com'], '点「拷贝邮箱」应复制纯邮箱地址而不调 coda.open');
   assert.equal(opened.length, 1);
-  assert.equal(page.hint.textContent, '已复制邮箱');
+  assert.equal(page.hint.textContent, '已拷贝邮箱');
 
   links.find(a => a.textContent === '外链').dispatch('click');
   await flush();
@@ -651,13 +651,13 @@ test('图片占位的字照旧计入标题 ID：带占位的标题不抢走后�
   }
 });
 
-test('复制邮箱按钮不影响标题锚点，且富文本选区跳过按钮文案并保持字符偏移准确', async t => {
+test('拷贝邮箱按钮不影响标题锚点，且富文本选区跳过按钮文案并保持字符偏移准确', async t => {
   await withDom(t);
   const src = '# [Contact](mailto:a@example.com)\n\n[Go](#contact)\n\n前文 [联系](mailto:a@example.com) 后文\n';
   const md = renderMarkdown(src, { basePath: 'README.md' });
   const h1 = byTag(md, 'h1')[0];
-  assert.equal(h1.getAttribute('id'), 'md-contact', '标题锚点 ID 不得混入「复制邮箱」按钮文案');
-  assert.equal(byClass(h1, 'md-copy-email').length, 1, '标题内的可见「复制邮箱」按钮仍保留');
+  assert.equal(h1.getAttribute('id'), 'md-contact', '标题锚点 ID 不得混入「拷贝邮箱」按钮文案');
+  assert.equal(byClass(h1, 'md-copy-email').length, 1, '标题内的可见「拷贝邮箱」按钮仍保留');
 
   let scrolled = false;
   h1.scrollIntoView = () => { scrolled = true; };
@@ -667,13 +667,13 @@ test('复制邮箱按钮不影响标题锚点，且富文本选区跳过按钮�
   const p = byTag(md, 'p').find(node => node.textContent.includes('前文'));
   const sel = fakeSelection(t, p);
   sel.select(p, 0, p.textContent.length);
-  assert.equal(clippedRichSelection(p)?.text, '前文 联系 后文', '整句选区不得混入「复制邮箱」');
+  assert.equal(clippedRichSelection(p)?.text, '前文 联系 后文', '整句选区不得混入「拷贝邮箱」');
 
   const afterStart = p.textContent.indexOf('后文');
   sel.select(p, afterStart, afterStart + 2);
   assert.equal(clippedRichSelection(p)?.text, '后文', '按钮之后的选区字符偏移必须准确');
 
-  const btnStart = p.textContent.indexOf('复制邮箱');
+  const btnStart = p.textContent.indexOf('拷贝邮箱');
   sel.select(p, btnStart, btnStart + 4);
   assert.equal(clippedRichSelection(p), null, '只选中按钮文案时不应产出正文选区');
 
@@ -699,11 +699,11 @@ test('复制邮箱按钮不影响标题锚点，且富文本选区跳过按钮�
   const end = mdEl.textContent.indexOf('后文') + 2;
   fullSel.select(mdEl, start, end);
   mdEl.dispatch('contextmenu', { clientX: 10, clientY: 10 });
-  assert.deepEqual(menuItems?.map(i => i.label), ['添加到聊天（内容）', '复制']);
+  assert.deepEqual(menuItems?.map(i => i.label), ['添加到聊天（内容）', '拷贝']);
   await menuItems[0].run();
   menuItems[1].run();
-  assert.deepEqual(added, [{ text: '前文 联系 后文', block: true }], '添加到聊天不得混入「复制邮箱」');
-  assert.deepEqual(copied, ['前文 联系 后文'], '右键复制不得混入「复制邮箱」');
+  assert.deepEqual(added, [{ text: '前文 联系 后文', block: true }], '添加到聊天不得混入「拷贝邮箱」');
+  assert.deepEqual(copied, ['前文 联系 后文'], '右键复制不得混入「拷贝邮箱」');
 });
 
 // ---- 0.9.7 解析与渲染修正 ----

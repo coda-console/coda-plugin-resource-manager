@@ -38,11 +38,11 @@ async function open(t, platform) {
   return { page, sent, copied, events, el, sel, adds, rightClick, buttons, choose };
 }
 
-test('Mac 的独立窗口：选中文字右键有内容、位置、复制三项；位置带这个文件的路径和行号', async t => {
+test('Mac 的独立窗口：选中文字右键有内容、位置、拷贝三项；位置带这个文件的路径和行号', async t => {
   const { page, adds, copied, rightClick, buttons, choose } = await open(t, 'mac');
   assert.equal(rightClick(4, 13), true);
   assert.ok(visible(page.menu));
-  assert.deepEqual(buttons().map(node => node.textContent), ['添加到聊天（内容）', '添加到聊天（位置）', '复制']);
+  assert.deepEqual(buttons().map(node => node.textContent), ['添加到聊天（内容）', '添加到聊天（位置）', '拷贝']);
   choose('添加到聊天（位置）');
   assert.deepEqual(await adds(), [{ text: 'src/app.ts:2-3', block: false }]);
   rightClick(4, 7);
@@ -52,7 +52,7 @@ test('Mac 的独立窗口：选中文字右键有内容、位置、复制三项�
   choose('添加到聊天（位置）');
   assert.deepEqual((await adds()).at(-1), { text: 'src/app.ts:2', block: false });
   rightClick(4, 7);
-  choose('复制');
+  choose('拷贝');
   assert.deepEqual(copied, ['two']);
 });
 
@@ -77,7 +77,7 @@ test('独立窗口：成功提示、失败改复制并提示；会话是这个�
   page.post({ type: 'added', generation: 1, requestId: second.requestId, error: { code: 'draft_failed', message: '读写草稿失败' } });
   await flush();
   assert.deepEqual(copied, ['src/app.ts:2']);
-  assert.equal(page.hint.textContent, '没能写入输入框，已复制');
+  assert.equal(page.hint.textContent, '没能写入输入框，已拷贝');
   assert.ok(page.hint.classList.contains('warn'));
   assert.equal((await adds()).length, 2);
 });

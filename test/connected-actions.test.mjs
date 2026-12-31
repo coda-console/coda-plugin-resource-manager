@@ -36,7 +36,7 @@ const choose = (page, label) => buttons(page).find(node => node.textContent === 
 test('右键添加：页面右键 → add_text → 模块调 append-draft（保留附件）→ 回答 → 提示「已添加到输入框」', async t => {
   const { page, fake, draft, copied } = await setup(t, { draft: { text: '看看', attachments: [{ id: 'f1' }] } });
   rowNamed(page, 'a.txt').dispatch('contextmenu', { clientX: 5, clientY: 6 });
-  assert.deepEqual(buttons(page).map(node => node.textContent), ['打开', '添加到聊天', '复制相对路径', '复制绝对路径', '属性']);
+  assert.deepEqual(buttons(page).map(node => node.textContent), ['打开', '添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性']);
   choose(page, '添加到聊天');
   await waitFor(() => page.hint.textContent === '已添加到输入框', '成功提示');
   assert.deepEqual(fake.calls.map(entry => ({ resource: entry.resource, name: entry.name, input: entry.input })), [
@@ -54,7 +54,7 @@ test('右键添加：草稿接口不可用时回答 draft_failed，页面改成�
   fake.onCall = async () => { throw new Error('没有这个接口'); };
   rowNamed(page, 'src').dispatch('contextmenu', { clientX: 5, clientY: 6 });
   choose(page, '添加到聊天');
-  await waitFor(() => page.hint.textContent === '没能写入输入框，已复制', '失败提示');
+  await waitFor(() => page.hint.textContent === '没能写入输入框，已拷贝', '失败提示');
   assert.deepEqual(copied, ['src']);
   assert.equal(fake.calls.length, 1);
   assert.ok(page.hint.classList.contains('warn'));
@@ -65,7 +65,7 @@ test('右键添加：草稿超限时回答 draft_too_long，页面改成复制�
   fake.onCall = async () => { throw Object.assign(new Error('草稿太长'), { code: 'too_long' }); };
   rowNamed(page, 'src').dispatch('contextmenu', { clientX: 5, clientY: 6 });
   choose(page, '添加到聊天');
-  await waitFor(() => page.hint.textContent === '没能写入输入框，已复制', '超限回退提示');
+  await waitFor(() => page.hint.textContent === '没能写入输入框，已拷贝', '超限回退提示');
   assert.equal(fake.calls.length, 1);
   assert.deepEqual(copied, ['src']);
   assert.ok(page.hint.classList.contains('warn'));

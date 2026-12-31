@@ -32,7 +32,7 @@ test('菜单开着、查找条开着：焦点在查找输入框里按 Esc，只�
   const { env, menu, preview, input } = await wired(t);
   assert.equal(env.registry.get('find').size, 2);
   input.focus();
-  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '复制', run() {} }] }); // 从选中文字打开的右键菜单
+  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '拷贝', run() {} }] }); // 从选中文字打开的右键菜单
   assert.equal(menu.hidden, false);
   const first = esc(input);
   assert.equal(first.prevented, true, '拦下默认动作：type=search 的输入框按 Esc 会自己清空');
@@ -48,7 +48,7 @@ test('菜单开着、查找条开着：焦点在查找输入框里按 Esc，只�
 test('菜单开着、焦点在正文里按 Esc：同样只关菜单', async t => {
   const { env, menu, preview, body } = await wired(t);
   body.focus();
-  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '复制', run() {} }] });
+  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '拷贝', run() {} }] });
   esc(body);
   assert.equal(menu.hidden, true);
   assert.equal(preview.findOpen, true);
@@ -59,7 +59,7 @@ test('Esc 关菜单时 hide(true) 交还焦点之后，同一个事件仍派发�
   const { menu, preview, input } = await wired(t);
   const opener = new Element('button');
   input.focus();
-  menu.open(opener, { items: [{ label: '复制', run() {} }] }); // 有按钮的菜单：Esc 关时焦点回按钮
+  menu.open(opener, { items: [{ label: '拷贝', run() {} }] }); // 有按钮的菜单：Esc 关时焦点回按钮
   let seen = null;
   input.addEventListener('keydown', event => { seen = menu.consumed(event); });
   esc(input);
@@ -70,7 +70,7 @@ test('Esc 关菜单时 hide(true) 交还焦点之后，同一个事件仍派发�
 
 test('输入法组字中按 Esc：菜单照样先关（菜单不看 isComposing），查找条不动', async t => {
   const { menu, preview, input } = await wired(t);
-  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '复制', run() {} }] });
+  menu.open({ clientX: 5, clientY: 5 }, { items: [{ label: '拷贝', run() {} }] });
   input.dispatch('keydown', { key: 'Escape', isComposing: true, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false });
   assert.equal(preview.findOpen, true);
 });

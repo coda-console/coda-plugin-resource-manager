@@ -140,7 +140,7 @@ function clearSearch() {
 const preview = mountPreview($('preview'), {
   source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   canOpenInCoda: () => canHandOver(), openInCoda: path => external.request({ path, select: false, asked: true }), // 「用 Coda 打开」：预览本来就开着，退回时不动目录树的选中
-  // iPhone 预览头部右边的 ⋯（刷新、复制路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
+  // iPhone 预览头部右边的 ⋯（刷新、拷贝路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
   actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
   back: isIOS ? null : closePreview,
   // 选中文字的右键菜单只有 Mac：iPhone 用系统的选区菜单。
@@ -156,8 +156,8 @@ const preview = mountPreview($('preview'), {
   copyEmail: email => {
     const mine = epoch;
     Promise.resolve().then(() => coda.copy(email)).then(
-      () => { if (mine === epoch) hint.show('已复制邮箱', { warn: false }); },
-      () => { if (mine === epoch) hint.show('没能复制邮箱'); },
+      () => { if (mine === epoch) hint.show('已拷贝邮箱', { warn: false }); },
+      () => { if (mine === epoch) hint.show('没能拷贝邮箱'); },
     );
   },
   openRelative: relPath => openFile(relPath),
@@ -420,7 +420,7 @@ const toolbarItems = () => infoOpen ? [] : hasToolbar
     { id: 'hidden', label: '显示隐藏文件', icon: 'eye', kind: 'toggle', on: model.showHidden },
   ];
 // iPhone 树页顶部：返回（仅横屏）、根目录名、⋯。刷新、显示隐藏文件和排序都在 ⋯ 的菜单里。
-// 预览时和属性页一样只留返回（竖屏整条不显示）：标题和 ⋯ 在预览头部，⋯ 里只有刷新和复制路径。
+// 预览时和属性页一样只留返回（竖屏整条不显示）：标题和 ⋯ 在预览头部，⋯ 里只有刷新和拷贝路径。
 // 属性页上只留返回：竖屏有原生导航栏，整条工具条不显示；横屏导航栏隐藏，页面自己给返回（显示与否都由 style.css 的横屏媒体查询决定）。
 const MORE = { id: 'more', label: '更多', kind: 'button', glyph: 'ellipsis', iconOnly: true, menu: true };
 const phoneItems = () => infoOpen || mode() === 'preview' ? [EXIT] : [EXIT, { kind: 'title', label: model.ready ? dirTitle() : '', ...(model.ready && titleIsRoot() && model.root.project ? { root: { path: model.root.path, project: model.root.project } } : {}) }, MORE];
@@ -443,7 +443,7 @@ const TOOLBAR = { getBoundingClientRect: () => ({ right: window.innerWidth, bott
 const moreMenu = () => isIOS && mode() === 'preview' ? { items: [
   { label: '刷新', run: () => act('refresh') },
   ...(preview.canFind ? [{ label: '查找', run: () => preview.openFind() }] : []), // 只有显示着的文本有查找
-  { label: '复制路径', run: () => preview.copyPath() }, // 相对路径
+  { label: '拷贝路径', run: () => preview.copyPath() }, // 相对路径
 ] } : ({ items: [
   { label: '刷新', run: () => act('refresh') },
   { label: '显示隐藏文件', checked: model.showHidden, run: () => act('hidden') },
@@ -545,7 +545,7 @@ preview.onScroll(menu.hide);
 
 // ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
-// 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有复制路径和属性。
+// 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有拷贝路径和属性。
 function pathMenu(event, row) {
   press.reset(); // 长按弹出菜单：按下反馈立即去掉
   const dead = row.kind === EntryKind.LINK || row.kind === EntryKind.OTHER;
@@ -557,14 +557,14 @@ function pathMenu(event, row) {
   menu.open(event, { title: row.path, detail: dead ? undefined : infoText(row) || undefined, items: [
     ...open,
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(row.path)) }]),
-    { label: '复制相对路径', run: taken(() => coda.copy(row.path)) },
-    { label: '复制绝对路径', run: taken(() => coda.copy(`${model.root.path}/${row.path}`)) },
+    { label: '拷贝相对路径', run: taken(() => coda.copy(row.path)) },
+    { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${row.path}`)) },
     { separator: true },
     { label: '属性', run: taken(() => openInfo(row)) },
   ] });
 }
 
-// 结果的行菜单：同目录树（打开、添加到聊天、复制路径、属性），另加「在目录中显示」。
+// 结果的行菜单：同目录树（打开、添加到聊天、拷贝路径、属性），另加「在目录中显示」。
 // 菜单是按打开菜单时那一行的路径和来源（结果）做的：菜单开着时结果被换掉，执行的操作仍按那时的路径，来源仍算结果。
 // iPhone 轻点就是打开，菜单里不放「打开」。
 function resultMenu(event, row) {
@@ -576,8 +576,8 @@ function resultMenu(event, row) {
   menu.open(event, { title: path, items: [
     ...open,
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(path)) }]),
-    { label: '复制相对路径', run: taken(() => coda.copy(path)) },
-    { label: '复制绝对路径', run: taken(() => coda.copy(`${model.root.path}/${path}`)) },
+    { label: '拷贝相对路径', run: taken(() => coda.copy(path)) },
+    { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${path}`)) },
     { separator: true },
     { label: '在目录中显示', run: taken(() => revealResult(path)) },
     { label: '属性', run: taken(() => openInfo(row)) },

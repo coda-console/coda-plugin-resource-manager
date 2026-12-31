@@ -890,7 +890,7 @@ test('属性策略（#5）：折叠容器、图片、占位、mailto 这些分�
   const mail = render(page(el('a', { href: 'mailto:a@b.c', ...ATTRS }, '写信'))).node.children[0];
   assert.equal(mail.className, 'md-mailto-wrap');
   assert.deepEqual(policy(mail), expected);
-  assert.equal(byClass(mail, 'md-copy-email')[0].getAttribute('title'), '复制邮箱：a@b.c', '按钮自己的提示不变');
+  assert.equal(byClass(mail, 'md-copy-email')[0].getAttribute('title'), '拷贝邮箱：a@b.c', '按钮自己的提示不变');
   assert.equal(render(page(el('a', { href: 'mailto:a@b.c' }, '写信'))).node.children[0].getAttribute('title'), null, '没有 title 就没有');
 });
 

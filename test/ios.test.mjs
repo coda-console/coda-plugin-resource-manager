@@ -107,7 +107,7 @@ test('Mac：双击文件进预览，头部「窗口」按钮用同样的 args �
   await flush();
   assert.ok(visible(page.preview));
   assert.equal(host.calls.open.length, 0, '打开文件本身不开窗口');
-  for (const label of ['窗口', '复制路径']) {
+  for (const label of ['窗口', '拷贝路径']) {
     const icon = button(page.preview, label);
     assert.equal(icon.getAttribute('aria-label'), label);
     assert.equal(icon.title, label, 'Mac 悬停有提示');
@@ -128,7 +128,7 @@ test('iPhone 的预览头部没有「窗口」；行不设 draggable，Mac 设',
   ios.host.session();
   await flush();
   assert.equal(button(ios.page.preview, '窗口'), undefined);
-  assert.equal(button(ios.page.preview, '复制路径'), undefined, 'iPhone 的复制路径在 ⋯ 菜单里');
+  assert.equal(button(ios.page.preview, '拷贝路径'), undefined, 'iPhone 的拷贝路径在 ⋯ 菜单里');
   assert.ok(rows(ios.page).filter(node => node.classList.contains('entry')).every(node => !node.draggable));
   const mac = await open(t, { platform: 'mac' });
   mac.host.session();

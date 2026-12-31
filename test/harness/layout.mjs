@@ -654,7 +654,7 @@ try {
   const mac = await evaluate(`(() => { const buttons = [...document.querySelectorAll('.phead button.icon:not([aria-label="返回"])')];
     return { labels: buttons.map(x => x.getAttribute('aria-label') + '/' + x.title), sizes: buttons.map(x => x.getBoundingClientRect().width), meta: document.querySelector('.pmeta').textContent,
       headIcon: document.querySelector('.pico svg') !== null, inside: buttons.every(x => x.getBoundingClientRect().right <= innerWidth) }; })()`);
-  check('Mac：预览头部有文件图标、复制路径和窗口两个图标按钮（28 点，有 aria-label 和 title）', JSON.stringify(mac.labels) === JSON.stringify(['复制路径/复制路径', '窗口/窗口']) && mac.sizes.every(x => x === 28) && mac.headIcon && mac.inside, JSON.stringify(mac));
+  check('Mac：预览头部有文件图标、拷贝路径和窗口两个图标按钮（28 点，有 aria-label 和 title）', JSON.stringify(mac.labels) === JSON.stringify(['拷贝路径/拷贝路径', '窗口/窗口']) && mac.sizes.every(x => x === 28) && mac.headIcon && mac.inside, JSON.stringify(mac));
   check('Mac：元信息是 行数 · 大小', /^300 行 · \d/.test(mac.meta), mac.meta);
 
   // 预览头部最左边的返回：和其他图标按钮同样 28 点，点了回到目录树，滚动位置和展开状态不变。
@@ -680,7 +680,7 @@ try {
     else await evaluate(`(() => { const [x, y, row] = ${at}; row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y })); })()`);
     await until(`!document.getElementById('menu').hidden`, `「${text}」的行菜单出现`);
   };
-  const ROW_ITEMS = ['添加到聊天', '复制相对路径', '复制绝对路径', '属性'], ROW_SHAPE = ['BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
+  const ROW_ITEMS = ['添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性'], ROW_SHAPE = ['BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
   // Mac 的第一项是「打开」，后面一条分隔线；iPhone 轻点就是打开，菜单不加。
   const MAC_OPEN = ['打开', ...ROW_ITEMS], MAC_SHAPE = ['BUTTON', 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'];
   // ⋯ 菜单点「显示」，返回下一层：Mac 放得下时在侧面板里，放不下和 iPhone 一样换进根面板。
@@ -698,7 +698,7 @@ try {
     const file = await evaluate(menuInfo);
     const body = file.shape.slice(file.shape.indexOf('BUTTON'));
     const mac = platform === 'mac';
-    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、分隔线、' : ''}添加到聊天、复制相对路径、复制绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
+    check(`${platform} ${size} ${theme}：行菜单 ${mac ? '打开、分隔线、' : ''}添加到聊天、拷贝相对路径、拷贝绝对路径、分隔线、属性${platform === 'ios' ? '，项至少 44 点' : ''}，完整在安全区内`,
       JSON.stringify(file.names) === JSON.stringify(mac ? MAC_OPEN : ROW_ITEMS) && JSON.stringify(body) === JSON.stringify(mac ? MAC_SHAPE : ROW_SHAPE) && (platform !== 'ios' || file.heights.every(x => x >= 44))
       && file.left >= sl && file.right <= file.w - sr && file.top >= 0 && file.bottom <= file.h, JSON.stringify(file));
     const layer = await showLayer(platform);
@@ -707,7 +707,7 @@ try {
     await press('Escape');
     await showRowMenu(platform, 'dangling');
     const dead = await evaluate(menuInfo);
-    check(`${platform} ${size} ${theme}：指向外面或失效的链接没有「添加到聊天」，有复制和属性`, JSON.stringify(dead.names) === JSON.stringify(ROW_ITEMS.slice(1)), JSON.stringify(dead));
+    check(`${platform} ${size} ${theme}：指向外面或失效的链接没有「添加到聊天」，有拷贝和属性`, JSON.stringify(dead.names) === JSON.stringify(ROW_ITEMS.slice(1)), JSON.stringify(dead));
     await showRowMenu(platform, 'latest-notes');
     check(`${platform} ${size} ${theme}：指向工作目录内的链接按目标显示，有「添加到聊天」`, JSON.stringify((await evaluate(menuInfo)).names) === JSON.stringify(mac ? MAC_OPEN : ROW_ITEMS));
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
@@ -989,7 +989,7 @@ try {
   const via = await evaluate(`!document.getElementById('menu').hidden`);
   if (!via) { await evaluate(`document.querySelector('.text').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} }))`); }
   const selMenu = await evaluate(menuInfo);
-  check(`三击选行后右键（${via ? '真实右键' : '合成 contextmenu 事件，无头 Chrome 没有触发'}）：三项菜单，没有路径标题`, JSON.stringify(selMenu.names) === JSON.stringify(['添加到聊天（内容）', '添加到聊天（位置）', '复制']) && await evaluate(`document.querySelector('#menu .menu-path') === null`), JSON.stringify(selMenu));
+  check(`三击选行后右键（${via ? '真实右键' : '合成 contextmenu 事件，无头 Chrome 没有触发'}）：三项菜单，没有路径标题`, JSON.stringify(selMenu.names) === JSON.stringify(['添加到聊天（内容）', '添加到聊天（位置）', '拷贝']) && await evaluate(`document.querySelector('#menu .menu-path') === null`), JSON.stringify(selMenu));
   await evaluate(`[...document.querySelectorAll('#menu button')].find(x => x.textContent === '添加到聊天（位置）').click()`);
   await until(`window.__rpc.adds.length === 1`, '位置发出');
   check('三击选行：位置是 notes.txt:5（不是 5-6），block 为 false', JSON.stringify(await evaluate(`window.__rpc.adds`)) === JSON.stringify([{ text: 'notes.txt:5', block: false }]));
@@ -1670,17 +1670,17 @@ try {
       const more = head.querySelector('button[aria-label="更多"]'), m = more?.getBoundingClientRect();
       return { barDisplay: getComputedStyle(bar).display, barHeight: b.height, barTitle: bar.querySelector('.bar-title') !== null, shown: shown.map(x => x.getAttribute('aria-label') ?? x.textContent), shownH: shown.map(x => x.getBoundingClientRect().height),
         headTop: h.top, safeTop: parseFloat(getComputedStyle(document.body).paddingTop), name: head.querySelector('.pname').textContent, moreH: m?.height, moreW: m?.width, moreInside: !!m && m.left >= h.left && m.right <= h.right + 0.5 && m.top >= h.top - 0.5 && m.bottom <= h.bottom + 0.5, moreRight: !!m && h.right - m.right < 16,
-        meta: document.querySelector('.pmeta').textContent, copyInHead: head.querySelectorAll('button[aria-label="复制路径"]').length, backInHead: head.querySelectorAll('button[aria-label="返回"]').length }; })()`);
+        meta: document.querySelector('.pmeta').textContent, copyInHead: head.querySelectorAll('button[aria-label="拷贝路径"]').length, backInHead: head.querySelectorAll('button[aria-label="返回"]').length }; })()`);
     check(`iPhone ${size}：预览时${land ? '顶部只有「返回」一条，没有标题' : '顶部工具条整条不显示，头部贴着顶'}；页面只有预览头部一行标题（${top.name}）`,
       top.name === 'notes.txt' && !top.barTitle && (land ? JSON.stringify(top.shown) === '["返回"]' && top.shownH.every(x => x >= 44) : top.barDisplay === 'none' && top.barHeight === 0 && top.headTop === top.safeTop), JSON.stringify(top));
-    check(`iPhone ${size}：预览头部右边有 44 点的 ⋯，完整在头部里；头部没有复制和返回按钮，元信息是 行数 · 大小`, top.moreH >= 44 && top.moreW >= 44 && top.moreInside && top.moreRight && top.copyInHead === 0 && top.backInHead === 0 && top.meta.startsWith(`${LONG_LINES} 行 · `), JSON.stringify(top));
-    // ⋯ 菜单：只有刷新和复制路径（相对路径）。
+    check(`iPhone ${size}：预览头部右边有 44 点的 ⋯，完整在头部里；头部没有拷贝和返回按钮，元信息是 行数 · 大小`, top.moreH >= 44 && top.moreW >= 44 && top.moreInside && top.moreRight && top.copyInHead === 0 && top.backInHead === 0 && top.meta.startsWith(`${LONG_LINES} 行 · `), JSON.stringify(top));
+    // ⋯ 菜单：只有刷新和拷贝路径（相对路径）。
     await openMore('ios');
     const labels = await evaluate(`[...document.querySelectorAll('#menu button')].map(x => x.textContent)`);
-    check(`iPhone ${size}：预览时 ⋯ 菜单只有 刷新、查找（显示着文本时）、复制路径（没有显示隐藏文件和「显示」）`, JSON.stringify(labels) === JSON.stringify(['刷新', '查找', '复制路径']), JSON.stringify(labels));
+    check(`iPhone ${size}：预览时 ⋯ 菜单只有 刷新、查找（显示着文本时）、拷贝路径（没有显示隐藏文件和「显示」）`, JSON.stringify(labels) === JSON.stringify(['刷新', '查找', '拷贝路径']), JSON.stringify(labels));
     await evaluate(`window.__rpc.copies.length = 0`);
-    await clickItem('复制路径');
-    check(`iPhone ${size}：复制路径复制的是相对路径`, JSON.stringify(await evaluate(`window.__rpc.copies`)) === JSON.stringify(['notes.txt']));
+    await clickItem('拷贝路径');
+    check(`iPhone ${size}：点「拷贝路径」，拷贝的是相对路径`, JSON.stringify(await evaluate(`window.__rpc.copies`)) === JSON.stringify(['notes.txt']));
     // 最后一行在安全区之上：正文滚到底，最后一行的底边不低于预览底边减去底部安全区。
     const end = await evaluate(`(async () => { const body = document.querySelector('#preview .pbody'); body.scrollTop = body.scrollHeight; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const text = document.querySelector('#preview .text').getBoundingClientRect(), pane = body.getBoundingClientRect(), pad = getComputedStyle(body).paddingBottom;

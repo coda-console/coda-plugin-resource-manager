@@ -125,7 +125,7 @@ test('右键：不改选中；菜单第一项「打开」「展开」「收起�
   for (const name of ['to', 'dev']) {
     right(name);
     assert.equal(labels(page).includes('打开'), false, `${name} 没有打开`);
-    assert.equal(labels(page)[0], '复制相对路径');
+    assert.equal(labels(page)[0], '拷贝相对路径');
   }
   right('a.txt');
   assert.equal(labels(page)[0], '打开');
