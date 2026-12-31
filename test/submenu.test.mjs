@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { shown } from './support/more.mjs';
+import { moreButton, openMore, shown, whereOf } from './support/more.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['dir/', 'a.txt', 'b.txt'], dir: ['x.txt'] };
@@ -17,14 +17,14 @@ const pointerClick = node => { node.dispatch('pointerdown', { pointerId: 1, isPr
 const rect = (left, top = 4) => () => ({ left, top, right: left + 100, bottom: top + 120, width: 100, height: 120 });
 const emitWindow = type => globalThis.window.emit({ type });
 
-// Mac：原生「更多」按钮（toolbar 事件）；iPhone：页内的 ⋯。room：Mac 根面板左边有 200 点，放得下 100 点宽的侧面板。
+// 两端都是搜索框那一行的「⋯」。room：Mac 根面板左边有 200 点，放得下 100 点宽的侧面板。
 async function start(t, { platform = 'mac', room = false } = {}) {
-  const ctx = await openTree(t, { platform, listing, coda: platform === 'mac' ? { toolbar: () => {} } : {} });
+  const ctx = await openTree(t, { platform, listing });
   ctx.host.session('s1', '/work');
   await flush();
   const { page, host } = ctx;
   if (room) page.menu.getBoundingClientRect = rect(200);
-  const more = () => (platform === 'mac' ? host.events.toolbar({ id: 'more' }) : page.bar.find(node => node.getAttribute('aria-label') === '更多')[0].dispatch('click'));
+  const more = () => openMore(page);
   const sorts = () => host.lists().map(request => request.sort);
   return { ...ctx, more, sorts, root: label => named(page.menu, label) };
 }
@@ -204,16 +204,16 @@ for (const platform of ['ios', 'mac']) {
   test(`${side}：点「显示」切到下一层，不关菜单，顶上一行返回，点返回回到第一层`, async t => {
     const { page, more, root } = await start(t, { platform });
     more();
-    const bar = platform === 'ios' ? page.bar.find(node => node.getAttribute('aria-label') === '更多')[0] : null;
+    const button = moreButton(page);
     root('显示').dispatch('click');
     assert.ok(visible(page.menu), '进下一层不是叶子项：不关菜单');
-    if (bar) assert.equal(bar.getAttribute('aria-expanded'), 'true', '还是同一次菜单');
+    assert.equal(button.getAttribute('aria-expanded'), 'true', '还是同一次菜单');
     assert.deepEqual(labelsOf(page.menu), ['返回', '列表', '图标', '名称', '种类', '日期', '大小']);
     assert.equal(page.menu.children[0].textContent, '返回', '返回在最顶上一行');
     named(page.menu, '返回').dispatch('click');
     assert.ok(visible(page.menu));
     assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示']);
-    if (bar) assert.equal(bar.getAttribute('aria-expanded'), 'true');
+    assert.equal(button.getAttribute('aria-expanded'), 'true');
   });
 
   test(`${side}：退回之后，下一层留在手里的按钮不再响应；进入之后，第一层的旧按钮也不响应`, async t => {
@@ -319,20 +319,21 @@ test('菜单内部的滚动不关菜单（两个面板都是）', async t => {
   assert.ok(visible(page.menu) && visible(page.submenu));
 });
 
-// ---- 原生按钮、选中视图 ----
+// ---- 按钮、选中视图 ----
 
-test('Mac 原生按钮的路径：侧面板贴真实的「显示」项，不是页面右上角的假锚点；再按一次「更多」关闭两个面板', async t => {
-  const { page, host, more, root } = await start(t, { room: true });
+test('侧面板贴真实的「显示」项，不是「⋯」按钮；再按一次「⋯」关闭两个面板', async t => {
+  const { page, more, root } = await start(t, { room: true });
+  moreButton(page).getBoundingClientRect = () => ({ left: 300, top: 4, right: 326, bottom: 28 });
   more();
-  assert.match(page.menu.style.left, /^max\(var\(--safe-left\), min\(220px,/, '根面板贴页面右上角（假锚点只代表根）');
+  assert.match(page.menu.style.left, /^max\(var\(--safe-left\), min\(226px,/, '根面板右对齐「⋯」');
   const item = root('显示');
   item.getBoundingClientRect = () => ({ left: 200, top: 70, right: 300, bottom: 94 });
   hover(item);
   assert.match(page.submenu.style.top, /min\(65px,/, '子菜单的位置来自「显示」这一项');
-  more(); // 同一个原生按钮再按：关闭
+  more(); // 同一个按钮再按：关闭
   assert.equal(visible(page.menu), false);
   assert.equal(visible(page.submenu), false);
-  host.events.toolbar({ id: 'more' });
+  more();
   assert.ok(visible(page.menu));
   assert.equal(visible(page.submenu), false, '重新打开时侧面板是收起的');
 });
@@ -353,7 +354,7 @@ test('切换视图：选「图标」整个菜单关闭，显示图标视图；�
   assert.ok(visible(page.tree) && !visible(page.grid), '换回列表');
 });
 
-test('iPhone 切换视图：下一层里选「图标」关闭菜单，工具条标题仍是根目录名', async t => {
+test('iPhone 切换视图：下一层里选「图标」关闭菜单，菜单最上面仍是根目录名', async t => {
   const { page, more, root } = await start(t, { platform: 'ios' });
   more();
   root('显示').dispatch('click');
@@ -361,7 +362,7 @@ test('iPhone 切换视图：下一层里选「图标」关闭菜单，工具条�
   await flush();
   assert.equal(visible(page.menu), false);
   assert.ok(visible(page.grid));
-  assert.equal(page.bar.find(node => node.classList.contains('bar-title'))[0].textContent, 'work');
+  assert.equal(whereOf(page), 'work');
 });
 
 test('shown 辅助：只数看得到的面板', async t => {

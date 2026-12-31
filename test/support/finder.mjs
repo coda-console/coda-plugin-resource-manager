@@ -7,7 +7,7 @@ export const LISTING = { '': ['dir/', 'a.txt', 'b.txt', { name: 'to', kind: 'lin
 // saves：每次 setState 的值（深拷贝）。session 起来后等一轮，让初始的保存计时器先走完，之后的保存只来自测试里的动作。
 export async function startMac(t, { listing = LISTING, platform = 'mac', coda = {}, state, settle = true, prepare, root = '/A', rootless = false, ...options } = {}) {
   const saves = [];
-  const ctx = await openTree(t, { platform, listing, state, coda: { setState: value => saves.push(JSON.parse(JSON.stringify(value))), toolbar: () => {}, ...coda }, ...options });
+  const ctx = await openTree(t, { platform, listing, state, coda: { setState: value => saves.push(JSON.parse(JSON.stringify(value))), ...coda }, ...options });
   ctx.saves = saves;
   Object.assign(ctx.page.tree, { clientHeight: 24 * 5, clientWidth: 300 });
   Object.assign(gridBody(ctx.page), { clientHeight: 24 * 5, clientWidth: 300 }); // 300 宽、单元格 100：3 列
@@ -72,7 +72,6 @@ export const iconsState = (sessions = {}) => ({ v: 1, seq: 1, hidden: false, vie
 export const gridBody = page => page.grid.find(node => node.classList.contains('gbody'))[0];
 export const cellNamed = (page, name) => page.grid.find(node => node.classList.contains('cell') && node.textContent === name)[0];
 export const cellNames = page => page.grid.find(node => node.classList.contains('cell')).map(node => node.textContent);
-export const gridHead = page => page.grid.find(node => node.classList.contains('ghead'))[0];
 
 // 从图标视图开始的页面。
 export const startGrid = (t, { listing = GRID_LISTING, state = iconsState(), ...options } = {}) => startMac(t, { listing, state, ...options });

@@ -44,7 +44,7 @@ test('树 → 预览 → 返回：同一个页面里展开、已加载的条数�
   const rowH = 24; // 假 DOM 量出的行高
   entryRows(one.page).find(node => node.textContent.includes('sub')).dispatch('click');
   await waitFor(() => entryRows(one.page).some(node => node.textContent.includes('x.txt')), '展开 sub');
-  const total = () => one.page.tree.children[1].style.height;
+  const total = () => one.page.tree.children[0].style.height;
   const firstPage = parseInt(total(), 10) / rowH;
   assert.ok(firstPage < COUNT + 2, '第一页放不下全部');
   scrollTo(one.page, (firstPage - 3) * rowH);

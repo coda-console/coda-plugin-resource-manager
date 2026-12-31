@@ -78,7 +78,7 @@ export const lineCount = text => (text === '' ? 1 : text.split('\n').length - (t
 // source：内容的来源（view/source.mjs）；不传就用 read、media 建页内那一种。read 在会话换了时以 stale 错误拒绝。copy(text) 复制路径。
 // actions：头部在「拷贝路径」旁额外加的按钮 [{ label, icon, run(path, button) }]，button 是被点的按钮（菜单用它定位），预览不知道它们做什么。
 // copyInHead：false 时头部不放「拷贝路径」（iPhone 的拷贝路径在 ⋯ 菜单里），由页面调 copyPath()。
-// back：给了就在头部最左边放「返回」（Mac 侧栏预览：原生工具栏项目只能在右侧）；文件页和 iPhone 不传。
+// back：给了就在头部最左边放「返回」（Mac 侧栏预览）；文件页和 iPhone 不传。
 // titleInHead：false 时头部不放图标和文件名（页面外面已经显示了它们）。
 // open(path, scroll) 带了要恢复的位置时，返回的 Promise 在「位置用上了」时变 true（正文到了、已设好位置；读取失败不算，位置留着等重试），
 // 在「位置作废」时变 false（预览关了、改看别的文件）。读取被刷新、重载或 changed 作废时位置不丢：接替它的那次读取接着带上，用上才算完。

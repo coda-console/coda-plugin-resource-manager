@@ -1,10 +1,11 @@
 // 菜单开着时数据变了：树页的 changed、根目录变化，文件页的内容变化、根目录变化，都关掉开着的菜单；
-// Mac 原生「更多」按钮打开的菜单（假锚点，不经页内工具条重画）也一样。真实的页面入口，配假 DOM 和脚本化的假模块。
+// 搜索框那一行的「⋯」打开的菜单也一样。真实的页面入口，配假 DOM 和脚本化的假模块。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadFileApp, visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { fakeSelection } from './support/selection.mjs';
+import { openMore } from './support/more.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['src/', 'a.txt'] };
@@ -49,10 +50,9 @@ test('树页：开着行菜单时根目录变了，菜单关闭；根目录没�
   assert.equal(visible(ctx.page.menu), false);
 });
 
-test('树页：Mac 原生「更多」打开的菜单，changed 和根目录变化也关闭', async t => {
-  const given = [];
-  const ctx = await startTree(t, { coda: { toolbar: items => given.push(items) } });
-  const press = async () => { ctx.host.events.toolbar({ id: 'more' }); await flush(); assert.ok(visible(ctx.page.menu), '更多菜单开着'); };
+test('树页：Mac 的「⋯」打开的菜单，changed 和根目录变化也关闭', async t => {
+  const ctx = await startTree(t);
+  const press = async () => { openMore(ctx.page); await flush(); assert.ok(visible(ctx.page.menu), '更多菜单开着'); };
   await press();
   ctx.host.changed();
   await flush();

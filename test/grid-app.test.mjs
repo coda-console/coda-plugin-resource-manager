@@ -1,10 +1,10 @@
-// 图标视图接进页面（view/app.mjs）：单击进入和打开、右键、长按、上一层（Mac 头部、iPhone 原生返回和 EXIT）、滚动位置的保存和恢复。
-// 真实的 app.mjs、Model、Link、grid.mjs，配最小的假 DOM 和脚本化的假模块；视图经真实的「更多」菜单切换（Mac 原生按钮 → 「显示」）。
+// 图标视图接进页面（view/app.mjs）：单击进入和打开、右键、长按、上一层（Mac 搜索框左边的返回、iPhone 原生返回和横屏的返回）、滚动位置的保存和恢复。
+// 真实的 app.mjs、Model、Link、grid.mjs，配最小的假 DOM 和脚本化的假模块；视图经真实的「更多」菜单切换（「⋯」 → 「显示」）。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { pick } from './support/more.mjs';
+import { openMore, pick, rowBack, whereOf } from './support/more.mjs';
 import { openTree } from './support/treehost.mjs';
 
 const FILES = Array.from({ length: 90 }, (_, i) => `f${String(i).padStart(2, '0')}.txt`);
@@ -15,8 +15,6 @@ const touch = (extra = {}) => ({ pointerId: 1, isPrimary: true, clientX: 50, cli
 const body = page => page.grid.find(node => node.classList.contains('gbody'))[0];
 const cells = page => page.grid.find(node => node.classList.contains('gi'));
 const cellNamed = (page, name) => page.grid.find(node => node.classList.contains('cell') && node.textContent === name)[0];
-const head = page => page.grid.find(node => node.classList.contains('ghead'))[0];
-const headName = page => head(page).find(node => node.classList.contains('gname-head'))[0]?.textContent;
 const state = (view, sessions = {}) => ({ v: 1, seq: 1, hidden: false, view, sessions });
 
 // 起一个会话；icons 为 true 时从图标视图开始（保存的状态里 view 是 icons）。
@@ -38,9 +36,8 @@ const click = async (page, name) => {
   await flush();
 };
 const tap = async (page, name) => { cellNamed(page, name).dispatch('click'); await flush(); };
-// 经「显示」菜单换视图：起的时候要带 coda.toolbar（Mac 的原生「更多」按钮）。
-const showAs = async ({ page, host }, view) => { host.events.toolbar({ id: 'more' }); pick(page, view === 'icons' ? '图标' : '列表'); await flush(); };
-const TOOLBAR = { toolbar: () => {} };
+// 经「显示」菜单换视图。
+const showAs = async ({ page }, view) => { openMore(page); pick(page, view === 'icons' ? '图标' : '列表'); await flush(); };
 const scrollTo = (page, top) => { body(page).scrollTop = top; body(page).dispatch('scroll'); };
 
 // ---- 交互 ----
@@ -128,40 +125,39 @@ test('长按的等待属于上一个会话：换会话后到点不弹菜单', as
 
 // ---- 上一层 ----
 
-test('Mac：头部返回回到上一层，根目录没有返回键；不声明原生返回', async t => {
+test('Mac：搜索框左边的返回回到上一层，根目录没有返回键；不声明原生返回', async t => {
   const { page, host } = await start(t, { back: true });
-  assert.equal(headName(page), 'A', '根目录：标题是根目录名');
-  assert.equal(head(page).children.some(node => node.tagName === 'BUTTON'), false);
+  assert.equal(whereOf(page), 'A', '根目录：菜单最上面是根目录名');
+  assert.equal(rowBack(page).hidden, true);
   await click(page, 'dir');
-  assert.equal(headName(page), 'dir');
+  assert.equal(whereOf(page), 'A › dir');
   await click(page, 'inner');
-  assert.equal(headName(page), 'inner');
-  const back = head(page).children[0];
-  assert.equal(back.getAttribute('aria-label'), '返回');
-  back.dispatch('click');
+  assert.equal(whereOf(page), 'A › dir › inner');
+  assert.equal(rowBack(page).hidden, false);
+  rowBack(page).dispatch('click');
   await flush();
-  assert.equal(headName(page), 'dir');
-  head(page).children[0].dispatch('click');
+  assert.equal(whereOf(page), 'A › dir');
+  rowBack(page).dispatch('click');
   await flush();
-  assert.equal(headName(page), 'A');
+  assert.equal(whereOf(page), 'A');
+  assert.equal(rowBack(page).hidden, true);
   assert.deepEqual(host.calls.back, [], 'Mac 不声明');
 });
 
-test('iPhone：coda.back 声明上层的标题（由远到近，不含当前页），on(back) 按 steps 退几层，工具条标题是当前目录名', async t => {
+test('iPhone：coda.back 声明上层的标题（由远到近，不含当前页），on(back) 按 steps 退几层', async t => {
   const { page, host } = await start(t, { platform: 'ios', back: true });
-  const title = () => page.bar.find(node => node.classList.contains('bar-title'))[0].textContent;
   assert.deepEqual(host.calls.back, [], '根目录：没有上层，不用声明');
-  assert.equal(title(), 'A');
+  assert.equal(whereOf(page), 'A');
   await click(page, 'dir');
   await click(page, 'inner');
   assert.deepEqual(host.calls.back.at(-1), ['A', 'dir']);
-  assert.equal(title(), 'inner');
-  assert.equal(head(page).hidden, true, '有原生返回：没有页内头部');
+  assert.equal(whereOf(page), 'A › dir › inner');
+  assert.ok(rowBack(page).classList.contains('land-only'), '有原生返回：这一行的返回只在横屏出现');
   host.events.back({ steps: 1 });
   await flush();
   assert.deepEqual(cells(page).map(node => node.textContent), ['inner', 'x.txt', 'y.txt']);
   assert.deepEqual(host.calls.back.at(-1), ['A']);
-  assert.equal(title(), 'dir');
+  assert.equal(whereOf(page), 'A › dir');
   await click(page, 'inner');
   host.events.back({ steps: 2 }); // 一次退两层
   await flush();
@@ -173,9 +169,9 @@ test('iPhone：coda.back 声明上层的标题（由远到近，不含当前页�
   assert.equal(host.calls.close ?? 0, 0, '原生返回不关视图');
 });
 
-test('iPhone 横屏：EXIT 和原生返回走同一个退层逻辑，在根层才关视图', async t => {
+test('iPhone 横屏：那一行的返回和原生返回走同一个退层逻辑，在根层才关视图', async t => {
   const { page, host } = await start(t, { platform: 'ios', back: true });
-  const exit = () => page.bar.find(node => node.tagName === 'BUTTON' && node.classList.contains('exit'))[0];
+  const exit = () => rowBack(page);
   await click(page, 'dir');
   exit().dispatch('click');
   await flush();
@@ -186,11 +182,12 @@ test('iPhone 横屏：EXIT 和原生返回走同一个退层逻辑，在根层�
   assert.equal(host.calls.close, 1, '在根层才关视图');
 });
 
-test('没有 coda.back 的 iPhone：头部自己放返回，样式同 Mac', async t => {
+test('没有 coda.back 的 iPhone：进了文件夹，返回竖屏也在', async t => {
   const { page } = await start(t, { platform: 'ios', back: false });
+  assert.ok(rowBack(page).classList.contains('land-only'), '根目录：只在横屏');
   await click(page, 'dir');
-  assert.equal(head(page).hidden, false);
-  head(page).children[0].dispatch('click');
+  assert.equal(rowBack(page).classList.contains('land-only'), false);
+  rowBack(page).dispatch('click');
   await flush();
   assert.ok(cellNamed(page, 'f00.txt'));
 });
@@ -279,33 +276,33 @@ test('进入回到顶部、返回恢复进去之前的位置（上层的位置�
   scrollTo(page, ROW * 3);
   await click(page, 'inner');
   assert.equal(body(page).scrollTop, 0, '每一层进去都从顶部');
-  head(page).children[0].dispatch('click'); // 回 dir
+  rowBack(page).dispatch('click'); // 回 dir
   await flush();
   assert.equal(body(page).scrollTop, ROW * 3, 'dir 恢复进去之前的位置');
-  head(page).children[0].dispatch('click'); // 回根目录
+  rowBack(page).dispatch('click'); // 回根目录
   await flush();
   assert.equal(body(page).scrollTop, ROW * 2, '根目录恢复进去之前的位置');
 });
 
 test('换排序：两种视图都回到顶部，上层的记录作废；显示隐藏文件变化时图标视图回到顶部', async t => {
-  const ctx = await start(t, { coda: { toolbar: () => {} } });
+  const ctx = await start(t);
   const { page, host } = ctx;
   host.listing.dir = Array.from({ length: 30 }, (_, i) => `s${i}.txt`);
   scrollTo(page, ROW * 2);
   await click(page, 'dir');
   const choose = async label => {
-    host.events.toolbar({ id: 'more' });
+    openMore(page);
     pick(page, label);
     await flush();
   };
   scrollTo(page, ROW * 6);
   await choose('日期');
   assert.equal(body(page).scrollTop, 0, '换排序回到顶部');
-  head(page).children[0].dispatch('click');
+  rowBack(page).dispatch('click');
   await flush();
   assert.equal(body(page).scrollTop, 0, '上层的记录作废：回去也在顶部，不是换排序之前的 ROW * 2');
   scrollTo(page, ROW * 2);
-  host.events.toolbar({ id: 'more' });
+  openMore(page);
   page.menu.find(node => node.tagName === 'BUTTON').find(node => node.textContent === '显示隐藏文件').dispatch('click');
   await flush();
   assert.equal(body(page).scrollTop, 0, '显示隐藏文件变化：回到顶部');
@@ -313,14 +310,14 @@ test('换排序：两种视图都回到顶部，上层的记录作废；显示�
 
 test('恢复途中换排序：待恢复的位置作废，内容到了也不跳', async t => {
   const saved = { cwd: 'dir', root: '/A', scroll: { tree: 0, top: 0, left: 0, grid: ROW * 3, gridSort: 'name' } };
-  const ctx = await openTree(t, { listing: makeListing(), coda: { toolbar: () => {} }, state: state('icons', { s1: { at: 1, expanded: [], selected: null, ...saved } }) });
+  const ctx = await openTree(t, { listing: makeListing(), state: state('icons', { s1: { at: 1, expanded: [], selected: null, ...saved } }) });
   const { page, host } = ctx;
   Object.assign(body(page), { clientWidth: 300, clientHeight: ROW * 5 });
   host.listing.dir = FILES.slice(0, 40);
   host.held.add('dir');
   host.session('s1', '/A');
   await flush();
-  host.events.toolbar({ id: 'more' });
+  openMore(page);
   pick(page, '大小');
   await flush();
   host.held.clear();
@@ -347,11 +344,11 @@ test('页面重建（iPhone 退出时预览开着）：回到预览；返回后�
   second.host.session('s1', '/A');
   await flush();
   assert.equal(visible(second.page.preview), true, '恢复到上次开着的文件');
-  second.page.bar.find(node => node.classList.contains('exit'))[0].dispatch('click'); // 横屏返回先关预览
+  second.page.bar.find(node => node.classList.contains('exit'))[0].dispatch('click'); // 横屏返回先关预览（顶上单独一条）
   await flush();
   assert.equal(visible(second.page.grid), true);
   assert.equal(body(second.page).scrollTop, ROW * 8, '当前目录的位置恢复');
-  second.page.bar.find(node => node.classList.contains('exit'))[0].dispatch('click');
+  rowBack(second.page).dispatch('click'); // 回到图标视图：返回在搜索框那一行
   await flush();
   assert.ok(cellNamed(second.page, 'f00.txt'));
   assert.equal(body(second.page).scrollTop, 0, '内存里的记录没了：上一层回到顶部');
@@ -370,7 +367,7 @@ test('换会话回来：恢复 cwd 和它的滚动位置；排序变过则回到
   assert.equal(body(page).scrollTop, 0);
   host.session('s1', '/A');
   await flush();
-  assert.equal(headName(page), 'dir', '回到 s1 的 cwd');
+  assert.equal(whereOf(page), 'A › dir', '回到 s1 的 cwd');
   assert.equal(body(page).scrollTop, ROW * 7);
 });
 
@@ -438,7 +435,7 @@ test('根目录换了：cwd 和滚动位置回到根目录和顶部', async t =>
 
 test('切换视图：两种视图各自的滚动位置互不影响，列表的展开状态不丢；视图存进状态', async t => {
   const saved = [];
-  const ctx = await start(t, { icons: false, coda: { ...TOOLBAR, setState: value => saved.push(JSON.parse(JSON.stringify(value))) } });
+  const ctx = await start(t, { icons: false, coda: { ...{}, setState: value => saved.push(JSON.parse(JSON.stringify(value))) } });
   const { page, host } = ctx;
   const pane = page.tree;
   pane.scrollTop = 24 * 9;
@@ -458,7 +455,7 @@ test('切换视图：两种视图各自的滚动位置互不影响，列表的�
 });
 
 test('切换视图：列表的展开状态在图标里不丢，换回去目录还展开着', async t => {
-  const ctx = await start(t, { icons: false, coda: TOOLBAR });
+  const ctx = await start(t, { icons: false, coda: {} });
   const { page } = ctx;
   const dirRow = () => page.tree.find(node => node.classList.contains('row') && node.textContent.includes('dir'))[0];
   dirRow().dispatch('dblclick');
@@ -473,7 +470,7 @@ test('切换视图：列表的展开状态在图标里不丢，换回去目录�
 
 test('旧状态（0.5.0：没有视图、cwd、网格位置）：启动是列表，位置照旧', async t => {
   const old = { v: 1, seq: 1, hidden: false, sessions: { s1: { at: 1, expanded: [], selected: null, scroll: { tree: 55, top: 0, left: 0 } } } };
-  const ctx = await start(t, { state: old, coda: TOOLBAR });
+  const ctx = await start(t, { state: old, coda: {} });
   const { page } = ctx;
   assert.equal(visible(page.tree), true);
   assert.equal(page.tree.scrollTop, 55);
@@ -493,10 +490,10 @@ test('列数变化（iPhone 旋转）：第一个可见的单元格不变', asyn
 
 // ---- 失效：隐藏文件变化、换根目录要让两种视图都回到顶部，待恢复的位置和上层的记录一起作废 ----
 
-const chooseMore = async ({ page, host }, label) => { host.events.toolbar({ id: 'more' }); pick(page, label); await flush(); };
+const chooseMore = async ({ page }, label) => { openMore(page); pick(page, label); await flush(); };
 
 test('列表视图里切换显示隐藏文件：列表和图标视图都回到顶部', async t => {
-  const ctx = await start(t, { coda: TOOLBAR });
+  const ctx = await start(t, { coda: {} });
   const { page } = ctx;
   scrollTo(page, ROW * 4);
   await showAs(ctx, 'list');
@@ -509,7 +506,7 @@ test('列表视图里切换显示隐藏文件：列表和图标视图都回到�
 });
 
 test('切换显示隐藏文件：上层的记录和另一个视图待恢复的位置作废', async t => {
-  const ctx = await start(t, { icons: false, coda: TOOLBAR, saved: { cwd: '', root: '/A', scroll: { tree: 0, top: 0, left: 0, grid: ROW * 3, gridSort: 'name' } } });
+  const ctx = await start(t, { icons: false, coda: {}, saved: { cwd: '', root: '/A', scroll: { tree: 0, top: 0, left: 0, grid: ROW * 3, gridSort: 'name' } } });
   await chooseMore(ctx, '显示隐藏文件');
   await showAs(ctx, 'icons');
   assert.equal(body(ctx.page).scrollTop, 0, '待恢复的网格位置作废，切过去不跳');
@@ -518,13 +515,13 @@ test('切换显示隐藏文件：上层的记录和另一个视图待恢复的�
   await showAs(ctx, 'list');
   await chooseMore(ctx, '显示隐藏文件');
   await showAs(ctx, 'icons');
-  head(ctx.page).children[0].dispatch('click');
+  rowBack(ctx.page).dispatch('click');
   await flush();
   assert.equal(body(ctx.page).scrollTop, 0, '回到根目录用不上切换之前记下的 ROW * 2');
 });
 
 test('页面存续期间换了根目录：图标视图和列表都回到顶部', async t => {
-  const ctx = await start(t, { coda: TOOLBAR });
+  const ctx = await start(t, { coda: {} });
   const { page, host } = ctx;
   scrollTo(page, ROW * 4);
   await showAs(ctx, 'list');
@@ -557,7 +554,7 @@ test('换根目录失效不误伤：同根的 root 消息（含重建、重复�
   page.post({ type: 'root', generation: host.generation, state: 'ready', path: '/A' });
   await flush();
   assert.deepEqual(cells(page).map(node => node.textContent), ['inner', 'x.txt', 'y.txt'], 'cwd 还在 dir');
-  head(page).children[0].dispatch('click');
+  rowBack(page).dispatch('click');
   await flush();
   assert.equal(body(page).scrollTop, ROW * 2, '上层的位置还在');
 });

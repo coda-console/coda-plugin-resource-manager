@@ -1,4 +1,4 @@
-// 菜单：Mac 右键、iPhone 长按的行菜单，Mac 选中文字的右键菜单，iPhone 的 ⋯ 和 Mac 原生「更多」弹出的菜单都用它，树页和文件页各挂一个。
+// 菜单：Mac 右键、iPhone 长按的行菜单，Mac 选中文字的右键菜单，两端「⋯」弹出的菜单都用它，树页和文件页各挂一个。
 // 菜单开着时点菜单外只关菜单、紧接着的那次点击不交给页面；Escape、窗口失焦、旋转（窗口尺寸变化）关闭；页面里别的滚动区域滚动时由页面调 hide。
 // 菜单可以有一层二级菜单（项里写 submenu）。「整次菜单」（current）和「当前层」（layer、fly）分开记：
 // 在面板里切到下一层、退回来，整次菜单还是同一次，但上一层的按钮不再响应。第二个面板（sub）也算菜单里面，点它不是点外面。
@@ -104,7 +104,7 @@ export function mountMenu(el, sub = null, { flyout = false, animate = false } = 
     el.scrollTop = 0;
   }
 
-  // 贴在锚点下面、右对齐（锚点是按钮元素或同样有 getBoundingClientRect 的假锚点），或放在点上；每次换层内容宽度变了都要重来。
+  // 贴在锚点下面、右对齐（锚点是按钮元素），或放在点上；每次换层内容宽度变了都要重来。
   function place() {
     const box = anchor.getBoundingClientRect?.();
     const x = box ? box.right - el.offsetWidth : anchor.clientX, y = box ? box.bottom + 4 : anchor.clientY;
@@ -112,7 +112,7 @@ export function mountMenu(el, sub = null, { flyout = false, animate = false } = 
     el.style.top = `max(var(--safe-top), min(${y}px, calc(100vh - var(--safe-bottom) - ${el.offsetHeight + 4}px)))`;
   }
 
-  // anchor：按钮元素或同样有 getBoundingClientRect 的假锚点（原生按钮：只代表根层，子菜单贴的是真实的项）或 { clientX, clientY } 的点。
+  // anchor：按钮元素或 { clientX, clientY } 的点。
   // title 写在菜单顶上：iPhone 没有 title 悬停，长文件名在行里被截断，这里看全；detail 是它下面的一行小字。
   function open(at, content) {
     hide();
@@ -196,7 +196,7 @@ export function mountMenu(el, sub = null, { flyout = false, animate = false } = 
   const safeLeft = () => { const px = parseFloat(globalThis.getComputedStyle?.(document.body)?.paddingLeft); return Number.isFinite(px) ? px : 0; };
 
   // restore：关菜单后把焦点交回打开它的按钮（Esc 关、选了一项之后）。点菜单外、滚动、旋转关的不交：点到哪里焦点就在哪里。
-  // 选项的操作在交回焦点之后才执行，操作自己要移焦点（如「查找」聚焦查找条）时以操作为准。没有按钮的菜单（右键、原生按钮的假锚点）焦点不动。
+  // 选项的操作在交回焦点之后才执行，操作自己要移焦点（如「查找」聚焦查找条）时以操作为准。没有按钮的菜单（右键）焦点不动。
   function hide(restore = false) {
     settle();
     current = null;

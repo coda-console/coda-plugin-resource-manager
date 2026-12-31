@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
+import { openMore } from './support/more.mjs';
 import { openTree, previewName, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['dir/', 'a.txt', 'b.txt'], dir: ['inner/', 'x.txt'], 'dir/inner': ['deep.txt'] };
@@ -58,16 +59,16 @@ test('图标视图：声明的路径多一级「当前目录名」；steps 为 1
   assert.deepEqual(again.host.calls.back.at(-1), []);
 });
 
-test('预览时顶部工具条只有「返回」（exit-only，竖屏不显示）；标题和 ⋯ 在预览头部，⋯ 里是刷新、查找（显示着文本时）、拷贝路径（相对路径），再点同一个按钮关闭', async t => {
+test('预览时顶上单独一条只有「返回」（exit-only，竖屏不显示）；标题和 ⋯ 在预览头部，⋯ 里是刷新、查找（显示着文本时）、拷贝路径（相对路径），再点同一个按钮关闭', async t => {
   const { page, host } = await start(t);
-  const barNames = () => page.bar.find(node => node.tagName === 'BUTTON' || node.classList.contains('bar-title')).map(node => node.getAttribute('aria-label') ?? node.textContent);
-  assert.deepEqual(barNames(), ['返回', 'A', '更多'], '目录树上工具条不变');
-  assert.equal(page.bar.classList.contains('exit-only'), false);
+  const barNames = () => page.bar.find(node => node.tagName === 'BUTTON').map(node => node.textContent);
+  assert.equal(page.bar.hidden, true, '看目录时没有单独那一条');
   rowNamed(page, 'dir').dispatch('click');
   await flush();
   rowNamed(page, 'x.txt').dispatch('click');
   await flush();
   assert.deepEqual(barNames(), ['返回']);
+  assert.equal(page.bar.hidden, false);
   assert.ok(page.bar.classList.contains('exit-only'));
   assert.equal(previewName(page), 'x.txt');
   const more = button(page.preview.find(node => node.classList.contains('phead'))[0], '更多');
@@ -89,9 +90,8 @@ test('预览时顶部工具条只有「返回」（exit-only，竖屏不显示�
 
   host.back(1);
   await flush();
-  assert.deepEqual(barNames(), ['返回', 'A', '更多'], '关了预览，工具条回到目录树的样子');
-  assert.equal(page.bar.classList.contains('exit-only'), false);
-  button(page.bar, '更多').dispatch('click');
+  assert.equal(page.bar.hidden, true, '关了预览，单独那一条收起');
+  openMore(page);
   assert.ok(items().includes('显示隐藏文件'));
 });
 

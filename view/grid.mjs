@@ -6,7 +6,6 @@ import { mountGestures } from './gestures.mjs';
 import { icon, iconFor } from './icons.mjs';
 import { joinPath } from './model.mjs';
 import { EntryKind, isHidden } from './protocol.mjs';
-import { paintRootName, rootLabel } from './rootname.mjs';
 import { TITLES } from './tree.mjs';
 
 const OVERSCAN = 2; // 上下多画几行
@@ -120,19 +119,17 @@ export function stepCells(cells, layout, selected, action) {
   return null;
 }
 
-// handlers: { open(path), enter(path), more(path), retry(path), menu(event, cell), back?, select?(path | null) }
+// handlers: { open(path), enter(path), more(path), retry(path), menu(event, cell), select?(path | null) }
 // select 是 Mac 单击选中，不给就是 iPhone 的轻点打开。
-// back 给了就在头部最左边放「返回」（Mac，和没有原生返回的环境）；不给就没有头部，iPhone 用原生返回，标题在工具条上。
 // draggable、longPress、press、consumed、menued、handlers.menu 的第三个参数同 mountTree。
 // keyboard：滚动容器（.gbody）可以获得焦点，键盘才接得上（Mac）。
 export function mountGrid(el, model, handlers, { draggable = true, longPress = false, keyboard = false, press = null, consumed = () => false, menued = () => null } = {}) {
-  const head = h('div', { class: 'ghead' }), body = h('div', { class: 'gbody' }), spacer = h('div', { class: 'gspacer' }), win = h('div', { class: 'gwin' });
-  head.hidden = true;
+  const body = h('div', { class: 'gbody' }), spacer = h('div', { class: 'gspacer' }), win = h('div', { class: 'gwin' });
   if (keyboard) body.tabIndex = 0;
   spacer.append(win);
   body.append(spacer);
-  el.replaceChildren(head, body);
-  let cells = [], layout = layoutOf([], 1), cellW = 72, cellH = 76, noteH = 32, measuredWidth = -1, headKey = null, headName = null;
+  el.replaceChildren(body);
+  let cells = [], layout = layoutOf([], 1), cellW = 72, cellH = 76, noteH = 32, measuredWidth = -1;
 
   // 探针放在 win 里：量到的是单元格和说明行在真实结构里的尺寸，两种行高不同。
   const measure = () => {
@@ -147,22 +144,6 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
     note.remove();
   };
   const columns = () => Math.max(1, Math.floor(body.clientWidth / cellW));
-
-  // 头部：返回、当前目录名。在根目录时没有返回键，标题是根目录名（第 19 节：worktree 写成「项目名-wt-编号」，放不下时按宽度省略，悬停是完整路径）。
-  function paintHead() {
-    const atRoot = model.cwd === '', name = atRoot ? (model.ready ? rootLabel(model.root) : '') : model.cwd.slice(model.cwd.lastIndexOf('/') + 1);
-    const project = atRoot && model.ready ? model.root.project : null;
-    const key = `${model.cwd}\n${name}\n${project ? model.root.path : ''}`;
-    head.hidden = !handlers.back || name === '';
-    if (key !== headKey) {
-      headKey = key;
-      headName = h('div', { class: 'gname-head truncate', title: project ? model.root.path : model.cwd || name }, name);
-      head.replaceChildren(...(handlers.back && model.cwd !== '' ? [h('button', { class: 'icon', 'aria-label': '返回', title: '返回', onclick: handlers.back }, icon('back', 18))] : []),
-        h('span', { class: 'ghico', 'aria-hidden': 'true' }, icon('folder', 22)),
-        h('div', { class: 'grow' }, headName));
-    }
-    if (project && !head.hidden) paintRootName(headName, model.root); // 头部显示出来、有了宽度才能省略；宽度变了（relayout）重算
-  }
 
   function paint() {
     const top = body.scrollTop - (spacer.offsetTop || 0);
@@ -208,7 +189,6 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
   }
   function relayout() {
     if (columns() !== layout.cols) rebuild();
-    paintHead();
     paint();
   }
 
@@ -221,7 +201,6 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
   };
   // 这个路径现在画在哪个节点上：长按等待的时间里网格可能重画过，按路径找。
   const nodeOf = path => [...win.children].find(node => cells[node.dataset.i]?.type === 'entry' && cells[node.dataset.i].path === path);
-  // 事件挂在 body 上：头部的返回键点击不算「点空白」。
   const gestures = mountGestures(body, {
     hit: event => cells[event.target.closest?.('.gi')?.dataset.i],
     pressable: cell => cell.type === 'entry',
@@ -266,12 +245,11 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
       if (body.clientWidth !== measuredWidth) { measuredWidth = body.clientWidth; measure(); }
       cells = visibleCells(model);
       rebuild();
-      paintHead();
       paint();
     },
     remeasure() { measuredWidth = body.clientWidth; measure(); this.render(); },
     scroll: () => body.scrollTop,
-    // 进出目录的淡入：只给内容（win），头部和滚动条不动；返回动画，由页面记着并在需要时结束。
+    // 进出目录的淡入：只给内容（win），滚动条不动；返回动画，由页面记着并在需要时结束。
     fadeIn(duration) { return typeof win.animate === 'function' ? win.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: 'ease-out' }) : null; },
     scrollTo(top) { body.scrollTop = top; paint(); }, // 浏览器的滚动事件随后还会画一次；这里先画，位置才马上对
     onScroll(fn) { body.addEventListener('scroll', fn, { passive: true }); },

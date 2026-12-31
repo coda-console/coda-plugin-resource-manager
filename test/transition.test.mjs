@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { flush } from './support/fake.mjs';
 import { Type } from '../view/protocol.mjs';
+import { rowBack } from './support/more.mjs';
 import { openTree, previewName, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['dir/', 'other/', 'a.txt', 'b.txt'], dir: ['inner/', 'x.txt'], 'dir/inner': ['deep.txt'], other: ['o.txt'] };
@@ -334,14 +335,13 @@ test('图标视图进入目录：只淡入，不滑动；内容到了才播，�
   assert.equal(ctx.page.motion.animations.length, 1, '没有滑动');
 });
 
-test('图标视图进出目录：目录已在缓存里就在这次 render 播；头部返回键退一层也只淡入', async t => {
+test('图标视图进出目录：目录已在缓存里就在这次 render 播；原生返回退一层也只淡入', async t => {
   const ctx = await start(t, { state: iconsState() });
   const { page } = ctx;
   cell(page, 'dir').dispatch('click');
   await flush();
   assert.equal(fades(ctx).length, 1);
-  const back = page.grid.find(node => node.getAttribute('aria-label') === '返回')[0];
-  assert.equal(back, undefined, 'iPhone 用原生返回，没有页内返回键');
+  assert.ok(rowBack(page).classList.contains('land-only'), 'iPhone 竖屏用原生返回，那一行的返回只在横屏');
   ctx.host.back(1);
   await flush();
   assert.equal(fades(ctx).length, 2, '退一层（已缓存）：淡入');

@@ -1,6 +1,7 @@
 // 打开文件的入口与 iPhone 布局的页面部分：真实的 app.mjs、file-app.mjs，配假 DOM 和一个会分页的假模块。
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { rowBack } from './support/more.mjs';
 import { loadApp, loadFileApp, visible } from './support/dom.mjs';
 import { flush, refusingFiles } from './support/fake.mjs';
 
@@ -180,26 +181,29 @@ test('Mac 切标签（visibility: false 保存）回来同样恢复条数和滚�
   assert.equal(second.page.tree.scrollTop, 40);
 });
 
-test('横屏返回：iPhone 的资源页有「返回」：预览时先关预览，到根层才调 coda.close；Mac 没有；文件视图在 iPhone 上没有工具条', async t => {
+test('横屏返回：iPhone 的资源页有「返回」（看目录时在搜索框左边，预览时在顶上单独一条）：预览时先关预览，到根层才调 coda.close；Mac 没有；文件视图在 iPhone 上没有工具条', async t => {
   const ios = await open(t);
   ios.host.session();
   await flush();
-  const exit = button(ios.page.bar, '返回');
-  assert.ok(exit.classList.contains('exit'), '显示与否交给 CSS 的横屏媒体查询');
+  assert.ok(rowBack(ios.page).classList.contains('land-only'), '显示与否交给 CSS 的横屏媒体查询');
+  assert.equal(visible(ios.page.bar), false, '看目录时顶上没有单独那一条');
   row(ios.page, 'f1.txt').dispatch('click');
   await flush();
   assert.ok(visible(ios.page.preview));
+  assert.ok(visible(ios.page.bar));
+  assert.ok(button(ios.page.bar, '返回').classList.contains('exit'), '显示与否同样交给 CSS');
   button(ios.page.bar, '返回').dispatch('click');
   await flush();
   assert.equal(ios.host.calls.close, 0, '先关预览');
   assert.ok(visible(ios.page.tree));
-  button(ios.page.bar, '返回').dispatch('click');
+  rowBack(ios.page).dispatch('click');
   assert.equal(ios.host.calls.close, 1, '根层才关视图');
 
   const mac = await open(t, { platform: 'mac' });
   mac.host.session();
   await flush();
   assert.equal(button(mac.page.bar, '返回'), undefined);
+  assert.equal(rowBack(mac.page).hidden, true);
 
   const file = await loadFileApp(t, { platform: 'ios', args: { session: 's1', path: 'f1.txt' }, postMessage: () => {}, on: () => {}, copy: () => {}, getState: () => undefined, setState: () => {}, close: () => {} });
   assert.equal(file.bar.hidden, true, '文件视图在 iPhone 上没有底部工具条');

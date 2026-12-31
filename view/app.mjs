@@ -1,6 +1,6 @@
-// 资源管理器的页面入口：消息收发、状态保留、工具栏和「更多」菜单、图标视图的进入和返回、搜索。状态在 model.mjs，渲染在 tree.mjs、grid.mjs、preview.mjs 和 info.mjs，菜单和提示在 menu.mjs 和 hint.mjs，滚动位置的恢复在 restore.mjs，
+// 资源管理器的页面入口：消息收发、状态保留、搜索框那一行和「更多」菜单、图标视图的进入和返回、搜索。状态在 model.mjs，渲染在 tree.mjs、grid.mjs、preview.mjs 和 info.mjs，菜单和提示在 menu.mjs 和 hint.mjs，滚动位置的恢复在 restore.mjs，
 // 文件名搜索的状态在 search.mjs、搜索框在 searchbar.mjs、「在目录中显示」在 locate.mjs、文件交给 Coda 的行菜单在 filemenu.mjs。
-import { EXIT, paintBar, refitBar } from './bar.mjs';
+import { EXIT, paintBar } from './bar.mjs';
 import { createChat } from './chat.mjs';
 import { connect } from './connection.mjs';
 import { infoText, sortName } from './format.mjs';
@@ -9,6 +9,7 @@ import { createExternalOpener } from './external.mjs';
 import { addressOf, createFileMenu } from './filemenu.mjs';
 import { mountGrid } from './grid.mjs';
 import { mountHint } from './hint.mjs';
+import { icon } from './icons.mjs';
 import { mountInfo } from './info.mjs';
 import { createLocator } from './locate.mjs';
 import { mountMenu } from './menu.mjs';
@@ -28,7 +29,6 @@ import { mountTree } from './tree.mjs';
 const coda = window.coda;
 const $ = id => document.getElementById(id);
 const quiet = fn => { try { return fn(); } catch { return undefined; } };
-const hasToolbar = typeof coda.toolbar === 'function' && coda.platform === 'mac';
 // 两端点文件走同一套（第 16 节）：在页内看时资源页切到预览。iPhone 轻点打开、系统返回关掉，Mac 照 Finder 单击选中、双击打开，键盘接在目录树和图标视图的滚动容器上。
 const isIOS = coda.platform === 'ios';
 
@@ -49,7 +49,7 @@ const press = mountPress({ identity: () => `${model.session}\n${model.scope}`, c
 const chat = createChat({ link: conn.link, copy: text => coda.copy(text), hint });
 const fileMenu = createFileMenu({ coda, menu, press, onMark: () => { tree.select(); grid.select(); hits.select(); } });
 // 属性页和图标视图的上一层：iPhone 用原生返回（coda.back）；Mac 的客户端会替声明了返回的页面画一个带小箭头的导航，
-// 和侧栏标题重复，所以 Mac 和没有 coda.back 的环境一样，头部最左边自己放返回。
+// 和侧栏标题重复，所以 Mac 和没有 coda.back 的环境一样，页面自己放返回（属性页头部最左边，图标视图在搜索框左边）。
 const nativeBack = isIOS && typeof coda.back === 'function';
 const tree = mountTree($('tree'), model, {
   open: openFile,
@@ -65,7 +65,6 @@ const grid = mountGrid($('grid'), model, {
   more: path => model.loadMore(path),
   retry: path => model.retry(path),
   menu: (event, cell, box) => rowMenu(event, cell, box),
-  back: nativeBack ? null : () => leaveDir(),
   select: isIOS ? null : path => mouseSelect(path),
 }, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, menued: () => fileMenu.marked('grid') });
 const restore = createRestore(model, { tree, grid });
@@ -85,6 +84,11 @@ const search = createSearch({
   },
 });
 const searchbar = mountSearchbar($('searchbar'), { onInput: searchInput, onClear: () => { clearSearch(); searchbar.focus(); }, onKey: searchBoxKey, onEnter: () => { if (isIOS) searchbar.blur(); } });
+// 搜索框左右的两个按钮和它同一行：只建这一次，重画只改显示与否（开着的菜单认的就是这个按钮）。
+const backButton = h('button', { class: 'icon sbtn sback', 'aria-label': '返回', title: '返回', onclick: pressBack }, icon('back', 18));
+const moreButton = h('button', { class: 'icon sbtn', 'aria-label': '更多', title: '更多', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => toggleMore(moreButton) }, icon('ellipsis', 18));
+$('searchbar').prepend(backButton);
+$('searchbar').append(moreButton);
 const hitStatus = h('span', { class: 'sstatus-text' }), hitRetry = h('button', { class: 'link', onclick: () => search.research() }, '重试'), hitsEl = h('div', { class: 'shits', role: 'listbox' });
 hitRetry.hidden = true;
 $('search').replaceChildren(h('div', { class: 'sstatus secondary', role: 'status' }, hitStatus, hitRetry), hitsEl);
@@ -95,7 +99,7 @@ const hits = mountTree(hitsEl, model, {
   more() {}, retry() {},
   menu: (event, row, box) => rowMenu(event, row, box, { result: true }),
   select: isIOS ? null : path => { if (search.select(path)) hits.select(); },
-}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, rows: () => search.rows(), selected: () => search.selected, view: 'search', title: false, menued: () => fileMenu.marked('search') });
+}, { draggable: !isIOS, longPress: isIOS, keyboard: !isIOS, press, consumed: menu.consumed, rows: () => search.rows(), selected: () => search.selected, view: 'search', menued: () => fileMenu.marked('search') });
 
 // 用户接管计数：浏览区上的 pointerdown、wheel、touchstart、keydown 各加一（点已选中的条目、点空白、右键和长按的起手都算，不管选中变没变）；
 // 经菜单、按钮执行的打开预览、属性页等在入口处另计一次。程序自己的展开、进入目录、滚动、选中都不经过这里。「在目录中显示」靠它判断用户有没有动过。
@@ -142,8 +146,8 @@ function clearSearch() {
 const preview = mountPreview($('preview'), {
   source: pageSource({ read: (path, offset) => conn.link.call('read', { path, offset }), media: path => conn.link.call('media', { path }) }), copy: text => coda.copy(text),
   canOpenInCoda: () => canHandOver(), openInCoda: path => external.request({ path, select: false, asked: true }), // 「用 Coda 打开」：预览本来就开着，退回时不动目录树的选中
-  // iPhone 预览头部右边的 ⋯（刷新、拷贝路径）：顶部工具条在预览时只有「返回」，只留头部一行标题
-  actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
+  // iPhone 预览头部右边的 ⋯（刷新、拷贝路径）：顶上单独一条只有横屏的「返回」，标题只在头部
+  actions: isIOS ? [{ label: '更多', icon: 'ellipsis', run: (_, button) => toggleMore(button) }] : [{ label: '刷新', icon: 'refresh', run: () => act('refresh') }, { label: '窗口', icon: 'window', run: openInView }], copyInHead: !isIOS,
   back: isIOS ? null : closePreview,
   // 选中文字的右键菜单只有 Mac：iPhone 用系统的选区菜单。
   selectionMenu: isIOS ? null : (event, selection) => { menu.open(event, { items: chat.selectionItems(selection) }); menuFrom = null; },
@@ -280,7 +284,9 @@ function paintNotice() {
   const key = failed ? `hello:${conn.failure}` : noticeText(model.root, model.session);
   if (key === noticeKey) return;
   noticeKey = key;
-  showNotice($('notice'), failed ? { failure: conn.failure, retry: conn.hello } : { text: key });
+  // 说明区盖住了「⋯」：没有可看的工作目录、目录已不存在时，说明下面放一个「刷新」。
+  const stuck = model.session && (model.root?.state === RootState.NONE || model.root?.state === RootState.GONE);
+  showNotice($('notice'), failed ? { failure: conn.failure, retry: conn.hello } : { text: key, ...(stuck ? { refresh: () => act('refresh') } : {}) });
 }
 
 // ---- iPhone 层级切换的过渡（第 17.6 节）----
@@ -379,8 +385,10 @@ function render() {
   const slideIn = takeSlide(current);
   if (current === 'notice') paintNotice();
   const browsing = current === 'browse';
+  if (!browsing && menu.opener === moreButton) menu.hide(); // 「⋯」没点按钮就被盖住（外部打开失败、退回页内预览）：它的菜单跟着关
   (model.view === View.ICONS ? grid : tree).render(); // 只画正在用的视图，另一个留着它的内容和滚动位置
   searchbar.set(search.text);
+  paintRow(current);
   if (searching()) paintSearch();
   landed();
   restore.settle();
@@ -405,48 +413,40 @@ function render() {
   if (refocus && browsing) focusBrowse();
   // 打开时浏览区变 inert，焦点本来就会掉：交给预览面板，⌘↑ 才收得到。
   if (handoff && current === 'preview') $('preview').focus();
-  syncToolbar();
   declareBack();
 }
 // 窗口尺寸变了（旋转）、系统的减弱动态效果改了：正在播的动画结束到终点。
 window.addEventListener('resize', endRunning);
 onMotionChange(endRunning);
 
-// ---- 工具栏：Mac 用 coda.toolbar，没有的（iOS、harness）退成页内一条 ----
-// Mac 只有一个原生按钮「更多」：原生菜单带向下的箭头，关不掉，所以按下后由页面弹菜单。返回键在预览头部，不在这里。
-// 属性页上排序、刷新、显示隐藏文件都没有意义：工具栏不放任何项，退出属性页后恢复。
-const toolbarItems = () => infoOpen ? [] : hasToolbar
-  ? [{ id: 'more', label: '更多', icon: 'ellipsis', kind: 'button' }]
-  : [
-    { id: 'refresh', label: '刷新', icon: 'arrow.clockwise', kind: 'button' },
-    { id: 'hidden', label: '显示隐藏文件', icon: 'eye', kind: 'toggle', on: model.showHidden },
-  ];
-// iPhone 树页顶部：返回（仅横屏）、根目录名、⋯。刷新、显示隐藏文件和排序都在 ⋯ 的菜单里。
-// 预览时和属性页一样只留返回（竖屏整条不显示）：标题和 ⋯ 在预览头部，⋯ 里只有刷新和拷贝路径。
-// 属性页上只留返回：竖屏有原生导航栏，整条工具条不显示；横屏导航栏隐藏，页面自己给返回（显示与否都由 style.css 的横屏媒体查询决定）。
-const MORE = { id: 'more', label: '更多', kind: 'button', glyph: 'ellipsis', iconOnly: true, menu: true };
-const phoneItems = () => infoOpen || mode() === 'preview' ? [EXIT] : [EXIT, { kind: 'title', label: model.ready ? dirTitle() : '', ...(model.ready && titleIsRoot() && model.root.project ? { root: { path: model.root.path, project: model.root.project } } : {}) }, MORE];
-// 比较键就是要画的项：根目录名变了（换会话）工具条跟着重画。
-let lastItems = '';
-function syncToolbar() {
-  const items = isIOS ? phoneItems() : toolbarItems(), key = JSON.stringify(items);
-  if (key === lastItems) return;
-  lastItems = key;
-  if (hasToolbar) return quiet(() => coda.toolbar(items));
-  menu.hide(); // 重画会换掉 ⋯ 按钮，开着的菜单认不得新按钮
-  paintBar($('bar'), items, act);
-  $('bar').hidden = items.length === 0; // 没有项（Mac 属性页上的页内工具条）就整条不显示
-  $('bar').classList.toggle('exit-only', items.length === 1 && items[0].id === EXIT.id); // 只有返回的工具条跟着返回走：竖屏整条不显示
+// ---- 搜索框那一行和顶上单独的「返回」----
+// Mac 的「返回」：图标视图进了文件夹才有；正在搜索时留在原处，有字时先清掉搜索、回到这个文件夹，没字时退回上一层。
+// iPhone 的这个「返回」只在横屏出现（style.css），做的事同顶上单独那一条；没有 coda.back 的进了文件夹竖屏也出现，否则回不去。
+function paintRow(current) {
+  const inFolder = model.ready && model.view === View.ICONS && model.cwd !== '';
+  if (isIOS) backButton.classList.toggle('land-only', nativeBack || !inFolder || searching());
+  else backButton.hidden = !inFolder;
+  // 顶上单独那一条（只有 iPhone）：预览、属性页、说明区没有搜索框那一行，横屏的「返回」放在这里。
+  $('bar').hidden = !isIOS || current === 'browse';
+}
+function pressBack() {
+  if (isIOS) act(EXIT.id);
+  else if (search.text === '') leaveDir();
+  else { clearSearch(); wantFocus = true; } // 同 Esc：等重画把图标视图放出来再交焦点
+}
+if (isIOS) {
+  paintBar($('bar'), [EXIT], act);
+  $('bar').classList.add('exit-only'); // 只有返回的一条跟着返回走：竖屏整条不显示
 }
 
-// 原生按钮没有 DOM 元素可以当锚点：用一个固定在页面右上角的假锚点，同时也是「谁打开的菜单」的标记。
-const TOOLBAR = { getBoundingClientRect: () => ({ right: window.innerWidth, bottom: 0 }) };
-// 「更多」菜单的内容只写这一处，iPhone 的 ⋯ 和 Mac 的原生按钮共用：刷新、显示隐藏文件、「显示」›；「显示」里是视图和排序，当前项有对勾。
+// 「更多」菜单的内容只写这一处，两端的 ⋯ 共用：最上面是根目录名（worktree 写完整写法；图标视图进了文件夹、没在搜索时接上现在在哪），
+// 然后是刷新、显示隐藏文件、「显示」›；「显示」里是视图和排序，当前项有对勾。iPhone 预览头部的 ⋯ 是另一份。
+const menuTitle = () => (titleIsRoot() ? rootLabel(model.root) : [rootLabel(model.root), ...model.cwd.split('/')].join(' › '));
 const moreMenu = () => isIOS && mode() === 'preview' ? { items: [
   { label: '刷新', run: () => act('refresh') },
   ...(preview.canFind ? [{ label: '查找', run: () => preview.openFind() }] : []), // 只有显示着的文本有查找
   { label: '拷贝路径', run: () => preview.copyPath() }, // 相对路径
-] } : ({ items: [
+] } : ({ title: menuTitle(), items: [
   { label: '刷新', run: () => act('refresh') },
   { label: '显示隐藏文件', checked: model.showHidden, run: () => act('hidden') },
   { label: '显示', submenu: { items: [
@@ -494,12 +494,9 @@ function toggleMore(button) {
   else { menu.open(button, moreMenu()); menuFrom = null; }
 }
 
-function act(id, button) {
+function act(id) {
   // 横屏时导航栏隐藏，原生返回看不到：这里的「返回」和原生返回走同一个退层逻辑，在根层才关视图。
   if (id === EXIT.id) { if (goBack(1)) backPressed = true; else quiet(() => coda.close()); }
-  else if (id === 'more') {
-    toggleMore(button);
-  }
   else if (id === 'hidden') {
     model.setShowHidden(!model.showHidden);
     persisted.hidden = model.showHidden;
@@ -513,8 +510,6 @@ function act(id, button) {
     search.research();
   }
 }
-// 原生按钮的事件是 { id }：只认 more，别的什么都不做。
-quiet(() => coda.on('toolbar', event => { if (event?.id === 'more' && !infoOpen) act('more', TOOLBAR); })); // 属性页上原生按钮已撤掉，迟到的事件不弹菜单
 
 // ---- 状态保留 ----
 let saveTimer = null;
@@ -545,7 +540,7 @@ grid.onScroll(() => restore.scrolled('grid'));
 preview.onScroll(queueSave);
 preview.onScroll(menu.hide);
 
-// ---- 行菜单：Mac 右键、iPhone 长按；iPhone 的 ⋯ 和 Mac 的原生「更多」出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
+// ---- 行菜单：Mac 右键、iPhone 长按；两端的 ⋯ 出刷新、显示隐藏文件和「显示」（视图、排序）（菜单本身在 menu.mjs）----
 // 文件（含指向工作目录里文件的链接）用 Coda 的文件菜单，后面接我们的几项（filemenu.mjs）；文件夹、不能打开的条目、没有 coda.menu 时用下面自己画的两份。
 // box：那一行（那一格）的矩形。iPhone 把它给 Coda，菜单不盖住点的那个；Mac、拿不到时给点的位置。
 function rowMenu(event, row, box, { result = false } = {}) {
@@ -620,7 +615,7 @@ hitsEl.addEventListener('scroll', () => { if (isIOS && searchbar.focused) search
 
 // ---- 键盘（Mac）----
 // 两个作用域各管各的，匹配的键同步 preventDefault，不匹配的不拦；菜单开着不处理，两处都不主动抢焦点。
-// 浏览区：按了键就算用户自己动了，作废这个视图还在等的滚动恢复，即使这次不用滚动；⌘↑ 只有图标视图有（回上一层，同头部的返回），根目录什么都不做。
+// 浏览区：按了键就算用户自己动了，作废这个视图还在等的滚动恢复，即使这次不用滚动；⌘↑ 只有图标视图有（回上一层，同搜索框左边的返回），根目录什么都不做。
 function browseKey(event) {
   if (isIOS || !menu.hidden) return;
   const action = browseAction(event), icons = model.view === View.ICONS;
@@ -723,7 +718,7 @@ function landed() {
 // ---- 上一层：iPhone 用原生返回，路径只在这里声明 ----
 // 路径是上层的标题，由远到近，不含当前页：图标视图在 a/b 是 [根目录名, 'a']；列表视图没有。属性页、预览各多一层当前页（要回到的那一页）：列表视图是 '资源管理器'，图标视图是当前目录名。
 // 预览开着是 opened 不为空、且根目录就绪；没就绪时页面是说明区，路径为空。
-// 标题是当前目录名：根目录是根目录名（worktree 是「项目名-wt-编号」，这里给完整写法，不省略：文字由客户端排版）。
+// 标题是当前目录名：根目录是根目录名（worktree 是「项目名 worktree-编号」，完整写法，文字由客户端排版）。
 // 搜索时结果盖住了图标视图的目录：标题是根目录名。
 const titleIsRoot = () => model.cwd === '' || model.view !== View.ICONS || searching();
 const dirTitle = () => (titleIsRoot() ? rootLabel(model.root) : model.cwd.slice(model.cwd.lastIndexOf('/') + 1));
@@ -759,6 +754,7 @@ function goBack(steps) {
   return used > 0;
 }
 if (nativeBack) quiet(() => coda.on('back', event => {
+  menu.hide(); // 原生返回没有页面里的按下：开着的菜单指的是退之前那一层
   if (!goBack(Number.isInteger(event?.steps) && event.steps > 0 ? event.steps : 1)) declareBack(true); // 已经在最上层：重新声明一次
 }));
 
@@ -837,7 +833,7 @@ function onChanged(data) {
   search.research(); // 搜索期间目录模型照常刷新；有搜索词就重搜，旧结果留到新结果来
 }
 
-const remeasure = () => { tree.remeasure(); grid.remeasure(); hits.remeasure(); refitBar($('bar')); };
+const remeasure = () => { tree.remeasure(); grid.remeasure(); hits.remeasure(); };
 remeasure();
 quiet(() => coda.on('theme', remeasure));
 render();
