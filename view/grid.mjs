@@ -23,7 +23,7 @@ export function visibleCells(model) {
   const before = cells.length;
   for (const entry of state.entries) {
     if (!model.showHidden && isHidden(entry.name)) continue;
-    cells.push({ type: 'entry', path: joinPath(dir, entry.name), name: entry.name, kind: entry.kind, link: entry.link === true, size: entry.size, mtimeMs: entry.mtimeMs });
+    cells.push({ type: 'entry', path: joinPath(dir, entry.name), name: entry.name, kind: entry.kind, link: entry.link === true, ...(entry.real === undefined ? {} : { real: entry.real }), size: entry.size, mtimeMs: entry.mtimeMs });
   }
   if (state.next) cells.push({ type: 'more', path: dir, text: state.loading ? '正在读取…' : '再显示' });
   else if (cells.length === before) cells.push(note(state.entries.length ? '只有隐藏项' : '空目录'));
@@ -123,9 +123,9 @@ export function stepCells(cells, layout, selected, action) {
 // handlers: { open(path), enter(path), more(path), retry(path), menu(event, cell), back?, select?(path | null) }
 // select 是 Mac 单击选中，不给就是 iPhone 的轻点打开。
 // back 给了就在头部最左边放「返回」（Mac，和没有原生返回的环境）；不给就没有头部，iPhone 用原生返回，标题在工具条上。
-// draggable、longPress、press、consumed 同 mountTree。
+// draggable、longPress、press、consumed、menued、handlers.menu 的第三个参数同 mountTree。
 // keyboard：滚动容器（.gbody）可以获得焦点，键盘才接得上（Mac）。
-export function mountGrid(el, model, handlers, { draggable = true, longPress = false, keyboard = false, press = null, consumed = () => false } = {}) {
+export function mountGrid(el, model, handlers, { draggable = true, longPress = false, keyboard = false, press = null, consumed = () => false, menued = () => null } = {}) {
   const head = h('div', { class: 'ghead' }), body = h('div', { class: 'gbody' }), spacer = h('div', { class: 'gspacer' }), win = h('div', { class: 'gwin' });
   head.hidden = true;
   if (keyboard) body.tabIndex = 0;
@@ -186,7 +186,7 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
       return node;
     }
     const dead = cell.kind === EntryKind.LINK || cell.kind === EntryKind.OTHER;
-    node.className = `gi cell ${cell.kind}${dead ? ' dead' : ''}${cell.path === model.selected ? ' sel' : ''}`;
+    node.className = `gi cell ${cell.kind}${dead ? ' dead' : ''}${cell.path === model.selected ? ' sel' : ''}${cell.path === menued() ? ' menued' : ''}`;
     press?.paint(node, 'grid', 'entry', cell.path);
     if (!dead && draggable) node.draggable = true;
     // 扩展名前给一个优先断点：package.json 折成 package / .json，不在字母中间断；没有点（或点在最前面）、太长时 overflow-wrap 才在任意位置断。
@@ -219,20 +219,28 @@ export function mountGrid(el, model, handlers, { draggable = true, longPress = f
     if (cell.kind === EntryKind.DIR) handlers.enter(cell.path);
     else if (cell.kind === EntryKind.FILE) handlers.open(cell.path);
   };
+  // 这个路径现在画在哪个节点上：长按等待的时间里网格可能重画过，按路径找。
+  const nodeOf = path => [...win.children].find(node => cells[node.dataset.i]?.type === 'entry' && cells[node.dataset.i].path === path);
   // 事件挂在 body 上：头部的返回键点击不算「点空白」。
   const gestures = mountGestures(body, {
     hit: event => cells[event.target.closest?.('.gi')?.dataset.i],
     pressable: cell => cell.type === 'entry',
     activate,
     select: handlers.select && (cell => handlers.select(cell ? cell.path : null)),
-    menu: (event, cell) => handlers.menu(event, cell),
+    menu: (event, cell) => handlers.menu(event, cell, nodeOf(cell.path)?.getBoundingClientRect()),
     dragText: cell => cell.path,
     longPress,
     consumed,
     scroller: body,
   });
-  // 选中变了只在现有节点上切 .sel，不重建：双击的 dblclick 要落在还在容器里的节点上。
-  const mark = () => { for (const node of win.children) node.classList.toggle('sel', cells[node.dataset.i]?.type === 'entry' && cells[node.dataset.i].path === model.selected); };
+  // 选中、菜单记号变了只在现有节点上切 .sel、.menued，不重建：双击的 dblclick 要落在还在容器里的节点上。
+  const mark = () => {
+    for (const node of win.children) {
+      const cell = cells[node.dataset.i], path = cell?.type === 'entry' ? cell.path : undefined;
+      node.classList.toggle('sel', path !== undefined && path === model.selected);
+      node.classList.toggle('menued', path !== undefined && path === menued());
+    }
+  };
   // 滚到这个单元格能看见，只滚最少的距离。
   const reveal = index => {
     const top = (spacer.offsetTop || 0) + rowTop(layout, rowOfCell(layout, index), cellH, noteH);

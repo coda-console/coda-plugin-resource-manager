@@ -17,6 +17,7 @@ const APPEAR_MS = 150; // iPhone 菜单出现：透明度 0→1，根层同时�
 export function mountMenu(el, sub = null, { flyout = false, animate = false } = {}) {
   let opener = null; // 打开菜单的按钮；用点打开的没有
   let current = null; // 这一次打开的标记：关闭之后留在手里的按钮不再响应
+  let opened = 0; // 弹过几次：filemenu.mjs 的退路据此看「后来又弹过新的一个」
   let layer = 0; // el 里现在是哪一层：每次换层（进下一层、退回、重新打开、关闭）加一，旧层的按钮据此作废
   let fly = 0; // 侧面板的第几次展开：收起、重开都加一
   let spec = null, anchor = null; // 根层的内容和锚点：退回根层、换层后重新定位要用
@@ -115,6 +116,7 @@ export function mountMenu(el, sub = null, { flyout = false, animate = false } = 
   // title 写在菜单顶上：iPhone 没有 title 悬停，长文件名在行里被截断，这里看全；detail 是它下面的一行小字。
   function open(at, content) {
     hide();
+    opened++;
     current = {};
     spec = content;
     anchor = at;
@@ -238,5 +240,6 @@ export function mountMenu(el, sub = null, { flyout = false, animate = false } = 
     consumed: event => eaten.has(event),
     // 谁打开的菜单：同一个按钮再次激活就关闭（键盘激活没有 pointerdown，上面那条规则管不到）。
     get opener() { return opener; },
+    get serial() { return opened; },
   };
 }

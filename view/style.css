@@ -349,9 +349,12 @@ iframe.web.dark { background: #1e1e1e; }
 /* 按下（press.mjs 加 .pressed，第 17.3 节）：只改底色，不改尺寸和文字色。最终的颜色是原底色上再叠一层 --hover：
    普通的行和按钮是两层 --hover，选中的是 --coda-selection 加一层 --hover。第二层用内阴影而不是 background-image，淡出时两层都能过渡。
    放在悬停之后、选择器的优先级不低于悬停：按在悬停着的元素上也是这个颜色。 */
-.row.entry.pressed, .row.more.pressed, .row.retry.pressed, .cell.pressed, .gnote.pressed, button.pressed, .bar button.pressed, button.icon.pressed {
+.row.entry.pressed, .row.more.pressed, .row.retry.pressed, .cell.pressed, .gnote.pressed, button.pressed, .bar button.pressed, button.icon.pressed,
+.coda-ios .row.entry.menued, .coda-ios .cell.menued {
   background-color: var(--hover); box-shadow: inset 0 0 0 100vmax var(--hover); }
-.row.entry.sel.pressed, .cell.sel.pressed, .menu button.pressed { background-color: var(--coda-selection, var(--hover)); }
+.row.entry.sel.pressed, .cell.sel.pressed, .menu button.pressed, .coda-ios .row.entry.sel.menued, .coda-ios .cell.sel.menued { background-color: var(--coda-selection, var(--hover)); }
+/* Coda 的文件菜单开在哪个文件上（.menued，filemenu.mjs）：Mac 在里边描一圈强调色，不占位置、不会被滚动容器裁掉，已经选中的不描（同 Finder）；iPhone 是按下时的底色（并在上面两条里）。 */
+.coda-mac .row.menued:not(.sel), .coda-mac .cell.menued:not(.sel) { box-shadow: inset 0 0 0 2px var(--coda-accent, #0a84ff); }
 /* iPhone 正常抬起时约 200 毫秒淡出（.fade 由 press.mjs 在去掉 .pressed 的同时加上，减弱动态效果时不加）；Mac 立刻去掉。 */
 .coda-ios .fade { transition: background-color .2s ease-out, box-shadow .2s ease-out; }
 
