@@ -5,12 +5,12 @@ import test from 'node:test';
 import { clickOn, cmd, doubleClick, press } from './support/finder.mjs';
 import { flush } from './support/fake.mjs';
 import { visible } from './support/dom.mjs';
-import { pick } from './support/more.mjs';
+import { openMore, pick } from './support/more.mjs';
 import { box, cancels, found, hit, hitNamed, hitNames, hitRows, search, searchShown, searches, selectedHits, startPhone, startSearch, statusLine, type } from './support/searchhost.mjs';
 import { rowNamed } from './support/treehost.mjs';
 
 const rowsOf = ctx => ctx.page.tree.find(node => node.classList.contains('row') && node.classList.contains('entry'));
-const more = ctx => ctx.host.events.toolbar({ id: 'more' }); // Mac 的原生「更多」按钮
+const more = ctx => openMore(ctx.page); // 搜索框那一行的「⋯」
 
 // ---- 基本：输入、防抖、结果、状态行 ----
 

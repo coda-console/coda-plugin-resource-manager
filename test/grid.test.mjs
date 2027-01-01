@@ -95,12 +95,18 @@ test('可见窗口：行范围换成单元格序号范围，不画半行以外�
 
 // ---- 挂到假 DOM 上 ----
 
+// 装上全局的 document 等。页面起来时的请求超时用假定时器：真的要到用例结束、全局拆掉以后才响。
+function loadPage(t, platform) {
+  try { t.mock.timers.enable({ apis: ['setTimeout'] }); } catch { /* 同一个用例里的第二个页面：已经启用了 */ }
+  return loadApp(t, { platform, postMessage() {}, on() {}, copy() {}, getState: () => undefined, setState() {} });
+}
+
 async function mount(t, model, { width = 300, height = 240, platform = 'mac', ...options } = {}) {
-  await loadApp(t, { platform, postMessage() {}, on() {}, copy() {}, getState: () => undefined, setState() {} }); // 装上全局的 document 等
-  const el = new Element('div'), calls = { open: [], enter: [], more: [], retry: [], menu: [], back: 0 };
+  await loadPage(t, platform);
+  const el = new Element('div'), calls = { open: [], enter: [], more: [], retry: [], menu: [] };
   const handlers = {
     open: path => calls.open.push(path), enter: path => calls.enter.push(path), more: path => calls.more.push(path), retry: path => calls.retry.push(path),
-    menu: (event, cell) => calls.menu.push([event, cell]), ...(options.back ? { back: () => calls.back++ } : {}),
+    menu: (event, cell) => calls.menu.push([event, cell]),
   };
   const grid = mountGrid(el, model, handlers, options);
   const body = el.find(node => node.classList.contains('gbody'))[0];
@@ -160,7 +166,7 @@ test('列数变化（拖窄、旋转）：第一个可见的单元格还在顶�
 
 test('尺寸变化事件（ResizeObserver）：列数变了保持第一个可见的单元格，没变只重画', async t => {
   const model = modelWith(many(300));
-  const page = await loadApp(t, { platform: 'mac', postMessage() {}, on() {}, copy() {}, getState: () => undefined, setState() {} });
+  const page = await loadPage(t, 'mac');
   const el = new Element('div');
   const grid = mountGrid(el, model, { open() {}, enter() {}, more() {}, retry() {}, menu() {} });
   const body = el.find(node => node.classList.contains('gbody'))[0];
@@ -239,23 +245,4 @@ test('Mac 右键：条目弹菜单（带整个单元格），说明项不弹；�
   let stopped = false;
   nodes()[0].dispatch('dragstart', { preventDefault: () => { stopped = true; }, dataTransfer: { setData() { throw new Error('不该设置'); } } });
   assert.equal(stopped, true);
-});
-
-test('头部：Mac 有返回和当前目录名，根目录没有返回键；没有 back 就没有头部（iPhone 的原生返回）', async t => {
-  const model = modelWith([file('a')], {}, 'a/b');
-  model.root = { state: 'ready', path: '/work/proj' };
-  const mac = await mount(t, model, { back: true });
-  const head = mac.el.find(node => node.classList.contains('ghead'))[0];
-  assert.equal(head.hidden, false);
-  assert.equal(head.children[0].getAttribute('aria-label'), '返回');
-  assert.equal(head.find(node => node.classList.contains('gname-head'))[0].textContent, 'b');
-  head.children[0].dispatch('click');
-  assert.equal(mac.calls.back, 1);
-  model.cwd = '';
-  model.dirs.set('', { entries: [], loaded: true, next: null });
-  mac.grid.render();
-  assert.equal(head.children.some(node => node.tagName === 'BUTTON'), false, '根目录没有返回键');
-  assert.equal(head.find(node => node.classList.contains('gname-head'))[0].textContent, 'proj', '标题是根目录名');
-  const phone = await mount(t, model);
-  assert.equal(phone.el.find(node => node.classList.contains('ghead'))[0].hidden, true);
 });

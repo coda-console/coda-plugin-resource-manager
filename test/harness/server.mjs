@@ -1,6 +1,6 @@
 // 开发用：假 window.coda 把真实页面接到真实模块和真实目录。
 // 用法：node test/harness/server.mjs <会话A的目录> [会话B的目录] [端口] [会话W的目录] [会话W的项目名]，浏览器打开打印出的地址。
-// 会话 W（给了第四个参数才有）：worktree 会话，checkout 带 projectId，`agents` 的回答里有它的项目名（第五个参数，缺省 demo），用来看 0.8.1 的根目录标题（页面收到的 root 消息里带 project，名字由模块从项目列表取）。
+// 会话 W（给了第四个参数才有）：worktree 会话，checkout 带 projectId，`agents` 的回答里有它的项目名（第五个参数，缺省 demo），用来看 iPhone 系统返回里的 worktree 写法（页面收到的 root 消息里带 project，名字由模块从项目列表取）。
 // 平台与安全区：?platform=ios 时 <html> 带 coda-ios、字号 17px；?safe=上,右,下,左 模拟 env(safe-area-inset-*)（点数，如 0,59,21,59）。
 // 单独打开页面地址（/view/index.html?platform=ios）时，coda.open 跳到文件页、coda.close 返回，可直接用手机尺寸截图。
 // coda.open 交来的 file:// 地址浏览器打不开：记在 window.__opens 里并拒绝，页面退回页内预览（控制页里则只写进日志）。

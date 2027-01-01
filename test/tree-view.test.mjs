@@ -1,9 +1,9 @@
-// 目录树的行内容：图标、箭头、尾标、分区标题，和标题不影响可见行的计算。真实的 app.mjs 和 tree.mjs，配假 DOM。
+// 目录树的行内容：图标、箭头、尾标，和列表上面的留白不影响可见行的计算。真实的 app.mjs 和 tree.mjs，配假 DOM。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { openTree, rowNamed, sectionOf } from './support/treehost.mjs';
+import { openTree, rowNamed } from './support/treehost.mjs';
 import { iconFor, icon } from '../view/icons.mjs';
 
 const svgOf = node => node.find(child => child.tagName === 'SVG')[0];
@@ -112,33 +112,17 @@ test('行的 DOM 只有一份：箭头、图标、名字（带第二行）、met
   assert.equal(rowNamed(page, 'a.txt').style.cssText, '--d: 0');
 });
 
-test('分区标题：根目录的最后一段，随会话变；根目录不是 ready 时不显示', async t => {
-  const { page, host } = await openTree(t, { listing });
-  assert.equal(visible(sectionOf(page)), false, '还没有根目录');
-  host.session('s1', '/Users/x/code/alpha');
-  await flush();
-  assert.equal(sectionOf(page).textContent, 'alpha');
-  assert.ok(visible(sectionOf(page)));
-  assert.equal(page.tree.children[0], sectionOf(page), '标题在滚动容器里、卡片和列表之前');
-  host.session('s2', '/tmp/beta/');
-  await flush();
-  assert.equal(sectionOf(page).textContent, 'beta');
-  host.session('s3', '/');
-  await flush();
-  assert.equal(sectionOf(page).textContent, '/', '根就是 /');
-});
-
-test('标题高度不影响可见行：spacer 前面的偏移从滚动值里扣掉', async t => {
+test('列表上面的留白不影响可见行：spacer 前面的偏移从滚动值里扣掉', async t => {
   const many = Array.from({ length: 200 }, (_, i) => `f${String(i).padStart(3, '0')}.txt`);
   const { page, host } = await openTree(t, { platform: 'mac', listing: { '': many } });
   host.session();
   await flush();
-  const spacer = page.tree.children[1], first = () => Number(page.tree.find(n => n.classList.contains('row'))[0].dataset.i);
+  const spacer = page.tree.children[0], first = () => Number(page.tree.find(n => n.classList.contains('row'))[0].dataset.i);
   page.tree.clientHeight = 240; // 24 点一行，10 行
   page.tree.scrollTop = 24 * 100;
   page.tree.dispatch('scroll');
-  assert.equal(first(), 100 - 8, '没有标题：滚到第 100 行，向前多画 8 行');
-  spacer.offsetTop = 48; // 标题占 2 行高
+  assert.equal(first(), 100 - 8, '没有偏移：滚到第 100 行，向前多画 8 行');
+  spacer.offsetTop = 48; // 2 行高的偏移
   page.tree.dispatch('scroll');
-  assert.equal(first(), 98 - 8, '标题占 48 点：容器滚了 2400，列表内只滚了 2352');
+  assert.equal(first(), 98 - 8, '上面占 48 点：容器滚了 2400，列表内只滚了 2352');
 });

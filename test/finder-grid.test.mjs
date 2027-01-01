@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { pick } from './support/more.mjs';
-import { cellNamed, cellNames, cmd, doubleClick, drain, gridBody, gridHead, press, savedOf, selectedCells, startGrid, clickOn } from './support/finder.mjs';
+import { openMore, pick, rowBack } from './support/more.mjs';
+import { cellNamed, cellNames, cmd, doubleClick, drain, gridBody, press, savedOf, selectedCells, startGrid, clickOn } from './support/finder.mjs';
 
 const reads = host => host.sent.filter(m => m.type === 'read');
 const labels = page => page.menu.find(node => node.tagName === 'BUTTON').map(node => node.textContent);
 const dblclick = (page, name) => doubleClick(gridBody(page), cellNamed(page, name));
 const enter = async (page, ...names) => { for (const name of names) await dblclick(page, name); };
-const back = async page => { gridHead(page).children[0].dispatch('click'); await flush(); };
+const back = async page => { rowBack(page).dispatch('click'); await flush(); };
 
 test('单击只选中：文件夹、文件、不能打开的条目都不进入、不打开', async t => {
   const { page, host } = await startGrid(t);
@@ -47,7 +47,7 @@ test('双击文件夹：进入恰好一次，选中清空', async t => {
   assert.equal(savedOf(ctx).selected, null);
 });
 
-test('选中不重画：节点身份不变；单击空白取消选中；头部的返回键不算空白', async t => {
+test('选中不重画：节点身份不变；单击空白取消选中；搜索框左边的返回键不算空白', async t => {
   const { page } = await startGrid(t);
   const a = cellNamed(page, 'f1.txt'), b = cellNamed(page, 'f2.txt');
   clickOn(a);
@@ -62,7 +62,7 @@ test('选中不重画：节点身份不变；单击空白取消选中；头部�
   await enter(page, 'dir');
   clickOn(cellNamed(page, 'x.txt'));
   await back(page);
-  assert.deepEqual(selectedCells(page), ['dir'], '点头部的返回不会再取消选中');
+  assert.deepEqual(selectedCells(page), ['dir'], '点返回不会再取消选中');
 });
 
 test('右键：不改选中，菜单第一项是「打开」，不能打开的条目没有；「打开」进入文件夹或打开文件', async t => {
@@ -168,7 +168,7 @@ const ROW_H = 24;
 
 // ---- 状态：进入、回上一层 ----
 
-test('回上一层：头部返回、⌘↑ 选中来时的文件夹；连续进入几层再一层层退', async t => {
+test('回上一层：返回键、⌘↑ 选中来时的文件夹；连续进入几层再一层层退', async t => {
   const ctx = await startGrid(t);
   const { page } = ctx;
   await enter(page, 'dir', 'inner');
@@ -233,7 +233,7 @@ test('换排序、显示隐藏文件、切换视图：选中不变', async t => 
   const ctx = await startGrid(t);
   const { page, host } = ctx;
   clickOn(cellNamed(page, 'f2.txt'));
-  const choose = async label => { host.events.toolbar({ id: 'more' }); pick(page, label); await flush(); };
+  const choose = async label => { openMore(page); pick(page, label); await flush(); };
   await choose('日期');
   assert.deepEqual(selectedCells(page), ['f2.txt'], '换排序');
   await choose('显示隐藏文件');

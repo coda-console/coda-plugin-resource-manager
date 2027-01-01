@@ -32,12 +32,13 @@ async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', serve
     server, page, images, blobs, revoked, inits,
     body: () => byClass('pbody'),
     text: () => byClass('pbody').textContent,
-    meta: () => byClass('pmeta').textContent,
+    meta: () => (visible(byClass('pinfo')) ? byClass('pinfo').textContent : ''),
+    warning: () => (visible(byClass('palert')) ? byClass('palert').children[0].textContent : null),
     stage: () => byClass('zoom'),
     img: () => all(el => el.tagName === 'IMG')[0],
     slot: () => byClass('pinspect-slot'),
-    // 头部放大按钮的文字；看不见为 null。
-    button: () => { const button = byClass('pinspect-slot').children[0]; return button && visible(button) && button.style.visibility !== 'hidden' ? button.textContent : null; },
+    // 「实际大小」图标点下去会怎样（悬停提示）；用不上时不出现，为 null。
+    button: () => { const button = byClass('pinspect-slot').children[0]; return button && visible(button) ? button.title : null; },
     press: () => byClass('pinspect-slot').children[0].dispatch('click'),
     width: () => Number.parseFloat(ui.img().style.width),
     retry: () => byClass('pbody').find(el => el.tagName === 'BUTTON')[0].dispatch('click'),
@@ -56,7 +57,7 @@ async function tab(t, { name = 'a.png', content = 'PNG', platform = 'mac', serve
   return ui;
 }
 
-test('打开：读进内存、按后缀给类型、不用缓存；解好了才摆上，适应窗口；细栏写像素尺寸和大小，读的时候写「读取中…」', async t => {
+test('打开：读进内存、按后缀给类型、不用缓存；解好了才摆上，适应窗口；小字写像素尺寸和大小，读的时候写「读取中…」', async t => {
   for (const platform of ['mac', 'ios']) {
     const ui = await tab(t, { platform });
     assert.equal(ui.meta(), '读取中…');
@@ -106,7 +107,7 @@ test('比窗口小的图按原大小、没有按钮；双击放大，再双击�
   assert.equal(ui.button(), null);
 });
 
-test('SVG：撑满、细栏只写大小、没有「实际大小」；放大后有「适应窗口」', async t => {
+test('SVG：撑满、小字只写大小、没有「实际大小」；放大后有「适应窗口」', async t => {
   const ui = await tab(t, { name: 'a.svg', content: '<svg/>' });
   assert.equal(ui.blobs[0].type, 'image/svg+xml');
   await ui.load([24, 24]);
@@ -121,22 +122,43 @@ test('SVG：撑满、细栏只写大小、没有「实际大小」；放大后�
   assert.equal(ui.width(), 536);
 });
 
-test('按钮的位置从挂上就留着：小图、SVG 适应时只是看不见，放大后看得见', async t => {
+test('「实际大小」用不上时整个收起：没解好、小图和 SVG 适应着都没有，放大了才出现并亮着', async t => {
   for (const [name, natural] of [['a.png', [100, 80]], ['a.svg', [24, 24]]]) {
     const ui = await tab(t, { name });
-    const kept = visibility => {
-      assert.ok(visible(ui.slot()), `${name}：位置留着`);
-      assert.deepEqual(ui.slot().children.map(button => [button.textContent !== '', button.style.visibility]), [[true, visibility]], name);
+    const shown = expected => {
+      const [button] = ui.slot().children;
+      assert.equal(button.getAttribute('aria-label'), '实际大小', name);
+      assert.deepEqual([ui.slot().hidden, visible(button) ? button.getAttribute('aria-pressed') : null], [expected === null, expected], name);
     };
-    kept('hidden'); // 还没解好
+    shown(null); // 还没解好
     await ui.load(natural);
-    kept('hidden');
+    shown(null);
     ui.tap(1000);
     ui.tap(1100);
-    kept('');
+    shown('true');
     ui.press();
-    kept('hidden');
+    shown(null);
   }
+});
+
+test('「实际大小」的亮暗跟着倍数走：点图标、双击、捏合都一样；名字不变', async t => {
+  const ui = await tab(t, { platform: 'ios' });
+  await ui.load();
+  const state = () => { const [button] = ui.slot().children; return [button.getAttribute('aria-label'), button.getAttribute('aria-pressed'), button.title]; };
+  const FIT = ['实际大小', 'false', '实际大小'], BIGGER = ['实际大小', 'true', '适应窗口'];
+  assert.deepEqual(state(), FIT);
+  ui.press();
+  assert.deepEqual(state(), BIGGER);
+  ui.press();
+  assert.deepEqual(state(), FIT);
+  ui.tap(1000);
+  ui.tap(1100);
+  assert.deepEqual(state(), BIGGER);
+  const gesture = (type, scale) => ui.stage().dispatch(type, { scale, clientX: 100, clientY: 100 });
+  gesture('gesturestart', 1);
+  gesture('gesturechange', 0.1);
+  gesture('gestureend', 0.1);
+  assert.deepEqual(state(), FIT);
 });
 
 test('换上新图之前先去掉旧图的 src', async t => {
@@ -227,20 +249,21 @@ test('读不到：和别的格式一样说原因、能重试；文件不在了�
   assert.match(gone.text(), /^文件已不存在.*重试$/);
 });
 
-test('又打开一次读不到：旧图留着、写「更新失败」的原因，头部「重试」读到了换上；不在了换成「文件已不存在」并释放', async t => {
+test('又打开一次读不到：旧图留着、写「更新失败」的原因，提示上的「重试」读到了换上；不在了换成「文件已不存在」并释放', async t => {
   const ui = await tab(t);
   await ui.load();
   const old = ui.img();
   ui.server.status['a.png'] = 403;
   await ui.reopen();
   assert.equal(ui.img(), old);
-  assert.equal(ui.meta(), '更新失败：读取失败（HTTP 403）');
+  assert.equal(ui.warning(), '更新失败：读取失败（HTTP 403）');
+  assert.equal(ui.meta(), '1000 × 800 · 3 B', '小字还是显示着的那一张的');
   delete ui.server.status['a.png'];
   ui.page.preview.find(el => el.tagName === 'BUTTON' && el.textContent === '重试')[0].dispatch('click');
   await flush();
   await ui.load();
   assert.notEqual(ui.img(), old);
-  assert.doesNotMatch(ui.meta(), /更新失败/);
+  assert.equal(ui.warning(), null);
   delete ui.server.files['a.png'];
   await ui.reopen();
   assert.match(ui.text(), /文件已不存在/);
@@ -249,12 +272,31 @@ test('又打开一次读不到：旧图留着、写「更新失败」的原因�
   assert.deepEqual(ui.revoked, ['blob:1', 'blob:2']);
 });
 
+test('又打开一次整份读取失败：小字不停在「读取中…」', async t => {
+  const server = fileServer('a.png', { 'a.png': 'PNG' });
+  const ui = await tab(t, { server });
+  await ui.load();
+  const serve = server.fetch;
+  server.fetch = async (url, init = {}) => { if (init.method !== 'HEAD') throw new TypeError('Load failed'); return serve(url, init); };
+  await ui.reopen();
+  assert.equal(ui.warning(), '更新失败：没连上文件所在的电脑');
+  assert.equal(ui.meta(), '1000 × 800 · 3 B');
+});
+
+test('第一次打开就读不到：小字收掉，不停在「读取中…」', async t => {
+  const server = fileServer('a.png', { 'a.png': 'PNG' });
+  server.status['a.png'] = 403;
+  const ui = await tab(t, { server });
+  assert.match(ui.text(), /读不到这个文件/);
+  assert.equal(ui.meta(), '');
+});
+
 test('读到了、显示不出来：单独说、指向「内置预览」、能重试；换上来的新内容坏了也一样', async t => {
   const ui = await tab(t);
   await ui.load(BIG, 'error');
   assert.equal(ui.text(), UNSHOWN);
   assert.equal(ui.images[0].getAttribute('src'), null);
-  assert.equal(ui.meta(), '3 B');
+  assert.equal(ui.meta(), '', '说明页没有小字');
   assert.deepEqual(ui.revoked, ['blob:1']);
   ui.retry();
   await flush();

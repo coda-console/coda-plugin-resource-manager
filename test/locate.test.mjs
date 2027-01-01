@@ -6,13 +6,13 @@ import { RESTORE_LIMIT } from '../view/model.mjs';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { cellNamed, cellNames, clickOn, gridBody, iconsState, selectedCells, selectedRows } from './support/finder.mjs';
-import { pick } from './support/more.mjs';
+import { openMore, pick, rowBack } from './support/more.mjs';
 import { box, cancels, hit, hitNamed, search, searchShown, searches, startSearch, type } from './support/searchhost.mjs';
 import { rowNamed } from './support/treehost.mjs';
 
 const DEEP = { '': ['dir/', 'other/', 'a.txt'], dir: ['x.txt', 'y.txt', 'inner/'], 'dir/inner': ['deep.txt', 'z.txt'], other: ['o.txt'] };
 const iconsAt = (cwd = '') => iconsState({ s1: { at: 1, expanded: [], selected: null, scroll: { tree: 0, top: 0, left: 0, sort: 'name', grid: 0, gridSort: 'name' }, cwd, root: '/A' } });
-const more = ctx => ctx.host.events.toolbar({ id: 'more' });
+const more = ctx => openMore(ctx.page);
 const rowIndex = (ctx, path) => ctx.page.tree.find(node => node.classList.contains('row') && node.classList.contains('entry')).findIndex(node => node.dataset.path === path);
 
 // 搜出结果，右键 → 菜单项。
@@ -138,7 +138,7 @@ test('图标视图：进入它的上一层，记 trail、滚到顶部，选中�
   assert.deepEqual(selectedCells(ctx.page), ['deep.txt']);
   assert.equal(box(ctx.page).value, '');
   // 回到上一层：trail 里记着进来之前的位置
-  ctx.page.grid.find(node => node.getAttribute('aria-label') === '返回')[0].dispatch('click');
+  rowBack(ctx.page).dispatch('click');
   await flush();
   assert.ok(cellNames(ctx.page).includes('inner'));
 });

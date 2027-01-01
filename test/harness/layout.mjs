@@ -3,7 +3,7 @@
 // 用法：node test/harness/layout.mjs [Chrome 的路径]；失败时退出码非 0。
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,6 +139,7 @@ async function start() {
   // 会话 W：worktree 会话，目录名是 UUID（同 Coda 给会话建的那种）；项目名不从目录里读，由 server.mjs 的 agents 替身给（第五个参数）。
   await mkdir(wtDir, { recursive: true });
   await writeFile(join(wtDir, 'README.md'), 'x\n');
+  await mkdir(join(wtDir, 'docs'));
 
   const server = launch('harness 服务', process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url)), fixture, bulkRoot, '0', wtDir, WT_PROJECT], { stdio: ['ignore', 'pipe', 'inherit'] });
   serverUrl = await within(Promise.race([server.early, new Promise(resolve => server.stdout.on('data', data => { const m = /http:\/\/\S+/.exec(String(data)); if (m) resolve(m[0]); }))]), STARTUP_MS, 'harness 服务启动');
@@ -162,12 +163,12 @@ async function start() {
 // 页面发出的请求（带 requestId 的消息）和它们的回答：记下已发出的个数和还没回答的编号，「请求都有了回答」就是目录请求和重绘都完成的信号。
 // 回答的监听在捕获阶段先于页面自己的处理，但页面处理在同一个任务里完成，下一条 evaluate 到达时重绘已经发生。
 // window.__open：旧检查里「打开一个条目」的写法。iPhone 是轻点（一次 click）；Mac 是一次完整的双击（浏览器的事件顺序：两次 click，再 dblclick）。0.7.0 新增的检查用真实的 CDP 鼠标和键盘，不走它。
-const trackRequests = `(() => { if (window.__rpc) return; const rpc = window.__rpc = { sent: 0, open: new Set(), adds: [], copies: [], toolbars: [], log: [] }, post = coda.postMessage;
+const trackRequests = `(() => { if (window.__rpc) return; const rpc = window.__rpc = { sent: 0, open: new Set(), adds: [], copies: [], log: [] }, post = coda.postMessage;
   window.__open = el => { el.click(); if (coda.platform === 'mac') { el.click(); el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })); } };
   coda.postMessage = message => { if (message?.requestId) { rpc.sent++; rpc.open.add(message.requestId); rpc.log.push({ type: message.type, path: message.path, offset: message.offset }); } if (message?.type === 'add_text') rpc.adds.push({ text: message.text, block: message.block }); return post(message); };
   coda.copy = text => { rpc.copies.push(text); };
-  addEventListener('message', event => { if (event.data?.requestId) rpc.open.delete(event.data.requestId); if (event.data?.harness === 'toolbar' && event.data.items) rpc.toolbars.push(event.data.items); }, true); })()`;
-const SIZES = { mac: [280, 700, '0,0,0,0'], window: [760, 560, '0,0,0,0'], narrow: [200, 700, '0,0,0,0'], tiny: [150, 700, '0,0,0,0'], portrait: [420, 790, '0,0,34,0'], landscape: [844, 390, '0,59,21,59'], short: [420, 220, '0,0,21,0'] };
+  addEventListener('message', event => { if (event.data?.requestId) rpc.open.delete(event.data.requestId); }, true); })()`;
+const SIZES = { mac: [280, 700, '0,0,0,0'], mac320: [320, 700, '0,0,0,0'], mac360: [360, 700, '0,0,0,0'], mac380: [380, 700, '0,0,0,0'], window: [760, 560, '0,0,0,0'], narrow: [200, 700, '0,0,0,0'], tiny: [150, 700, '0,0,0,0'], portrait: [420, 790, '0,0,34,0'], phone: [390, 790, '0,0,34,0'], landscape: [844, 390, '0,59,21,59'], short: [420, 220, '0,0,21,0'] };
 // state：载入前写进页面的保存状态（假装上次退出时的样子，例如选中的文件）。
 // extra：附在页面地址后的参数，如 '&back=0'（模拟没有 coda.back 的旧客户端）。
 // ready：载入后要等到出现的元素，列表是 .row.entry，图标视图是 .gi。
@@ -197,14 +198,12 @@ async function openFile(size, theme, query = 'session=A&path=notes.txt', platfor
   await until(`new URLSearchParams(location.search).get('t') === '${stamp}'`, '新页载入'); // 同 open：不能让上一页的正文骗过下面的等待
   await until(`document.querySelector('.text') || document.querySelector('#notice:not(.off) p')`, '文件页出现');
 }
-// ⋯ 菜单：iPhone 点页内的 ⋯（同步），Mac 照控制页的方式发 { harness: 'toolbar', id: 'more' }（页面收到消息才处理）。
-// 返回时消息已经处理完，菜单已经开了（或再按一次关了）。
-const openMore = async platform => {
+// ⋯ 菜单：点现在看得到的那个「更多」（看目录时是搜索框那一行的，iPhone 预览里是预览头部的）；开着时再点一次是关。
+const openMore = async () => {
   await frames(); // 先让之前设的滚动、改的视口引出的事件都派发完：迟到的滚动、resize 事件会把刚打开的菜单关掉
-  return openMoreNow(platform);
+  return openMoreNow();
 };
-const openMoreNow = platform => evaluate(platform === 'ios' ? `document.querySelector('[aria-label="更多"]').click()`
-  : `new Promise(resolve => { const seen = event => { if (event.data?.harness !== 'toolbar') return; removeEventListener('message', seen); resolve(); }; addEventListener('message', seen); postMessage({ harness: 'toolbar', id: 'more' }, '*'); })`);
+const openMoreNow = () => evaluate(`[...document.querySelectorAll('[aria-label="更多"]')].find(b => !b.closest('[inert]') && getComputedStyle(b).visibility !== 'hidden').click()`);
 const menuClosed = `document.getElementById('menu').hidden && document.getElementById('submenu').hidden`;
 // 页面发出的请求都有了回答。
 const settled = what => until(`window.__rpc.open.size === 0`, `${what}：页面发出的请求都有了回答`);
@@ -238,8 +237,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '✓' : '✗'} ${
 
 // 视口里每隔一段取一个点：每一点都该落在某一行上（空白说明虚拟滚动画少了）。
 const covered = `(() => { const pane = document.getElementById('tree'), r = pane.getBoundingClientRect(), miss = [];
-  const head = document.querySelector('.section'), from = head && head.getClientRects().length ? Math.max(r.top, head.getBoundingClientRect().bottom) : r.top; // 标题行随内容滚走：还在视口里的那一段不算
-  for (let y = from + 4; y < r.bottom - 4; y += 8) { const e = document.elementFromPoint(r.left + r.width / 2, y); if (!e?.closest('.row')) miss.push(Math.round(y)); }
+  for (let y = r.top + 4; y < r.bottom - 4; y += 8) { const e = document.elementFromPoint(r.left + r.width / 2, y); if (!e?.closest('.row')) miss.push(Math.round(y)); }
   return miss; })()`;
 
 // ---- 0.7.0 语法高亮的检查用到的页面脚本 ----
@@ -292,41 +290,44 @@ try {
   await start();
   const startup = await measureStartup();
   // ---- 断言 ----
-  // 有标题（Mac）时：滚到第二页深处，状态存下来，重新载入后恢复到同一个位置，视口里没有空白。
+  // ---- 表头只有一行（docs/design/phase-8.md 第 2 节）：第一个文件夹离页面顶的距离 ----
+  const firstTop = expr => evaluate(`Math.round((${expr}).getBoundingClientRect().top * 10) / 10`);
+  for (const [size, platform, view, want] of [['mac', 'mac', '列表', 37], ['mac', 'mac', '图标', 41], ['phone', 'ios', '列表', 60], ['phone', 'ios', '图标', 60]]) {
+    await open(size, platform, 'light', view === '图标' ? { state: { v: 1, seq: 1, hidden: false, view: 'icons', sessions: {} }, ready: '#grid .cell' } : {});
+    const top = await firstTop(view === '图标' ? `document.querySelector('#grid .cell.dir')` : `document.querySelector('.row.entry.dir')`);
+    check(`${platform} ${SIZES[size][0]} 点宽${view}：第一个文件夹离页面顶 ${top} 点（设计 ${want}）`, top === want, String(top));
+  }
+  // Mac 那一行的尺寸：33 点（含 1 点的线），搜索框 24 点高，⋯ 26×24 点，在一条水平线上，不随内容滚动。
   await open('mac', 'mac', 'light');
-  check('Mac：有分区标题', await evaluate(`document.querySelector('.section')?.textContent === 'demo-project' && document.querySelector('.section').getClientRects().length > 0`));
+  const row = await evaluate(`(() => { const s = document.getElementById('searchbar'), more = s.querySelector('[aria-label="更多"]'), back = s.querySelector('[aria-label="返回"]'), m = more.getBoundingClientRect(), f = s.querySelector('.sfield').getBoundingClientRect(), r = s.getBoundingClientRect();
+    return { rowH: r.height, field: f.height, w: m.width, h: m.height, level: Math.abs((m.top + m.bottom) / 2 - (f.top + f.bottom) / 2), inside: m.right <= innerWidth, backShown: back.getClientRects().length > 0, bar: document.getElementById('bar').getClientRects().length }; })()`);
+  check('Mac：唯一的一行高 33 点，搜索框 24 点，⋯ 26×24 点且和搜索框在一条水平线上，列表里没有返回，也没有另外的工具条', row.rowH === 33 && row.field === 24 && row.w === 26 && row.h === 24 && row.level < 1 && row.inside && !row.backShown && row.bar === 0, JSON.stringify(row));
+
+  // 滚到第二页深处，状态存下来，重新载入后恢复到同一个位置，视口里没有空白。
+  await open('mac', 'mac', 'light');
   const target = await evaluate(`(() => { const p = document.getElementById('tree'); p.scrollTop = p.clientHeight * 1.5 + 13; p.dispatchEvent(new Event('scroll')); return p.scrollTop; })()`);
   // 滚动之后 300 毫秒的定时器才存状态：等到存下的位置就是这个值，再重新载入。
   await until(`Object.values(JSON.parse(sessionStorage.getItem('harness-state:files') || '{"sessions":{}}').sessions).some(x => x.scroll?.tree === ${target})`, '滚动位置存进保存的状态');
   await open('mac', 'mac', 'light', { keep: true });
   await until(`document.getElementById('tree').scrollTop > 0`, '恢复滚动位置');
   await frames();
-  check('Mac：有标题时恢复到第二页深处', (await evaluate(`document.getElementById('tree').scrollTop`)) === target, `存了 ${target}`);
+  check('Mac：恢复到第二页深处', (await evaluate(`document.getElementById('tree').scrollTop`)) === target, `存了 ${target}`);
   check('Mac：恢复后视口里每一点都有行', (await evaluate(covered)).length === 0, JSON.stringify(await evaluate(covered)));
 
-  // 标题把列表推下去 offsetTop：画出的第一行就是 floor((滚动值 − offsetTop) / 行高) − 预渲染的 8 行，位置也对得上。
-  const geometry = await evaluate(`(() => { const p = document.getElementById('tree'), sp = document.querySelector('.spacer'), sec = document.querySelector('.section'),
+  // 列表上面的留白把列表推下去 offsetTop：画出的第一行就是 floor((滚动值 − offsetTop) / 行高) − 预渲染的 8 行，位置也对得上。
+  const geometry = await evaluate(`(() => { const p = document.getElementById('tree'), sp = document.querySelector('.spacer'),
     rows = [...document.querySelectorAll('.row')], rowH = parseFloat(sp.style.height) / ${ROOT_ROWS}, i0 = Number(rows[0].dataset.i);
-    return { offset: sp.offsetTop, title: sec.offsetHeight, first: i0, expected: Math.max(0, Math.floor((p.scrollTop - sp.offsetTop) / rowH) - 8),
+    return { offset: sp.offsetTop, first: i0, expected: Math.max(0, Math.floor((p.scrollTop - sp.offsetTop) / rowH) - 8),
       placed: rows.every(r => Math.abs(r.getBoundingClientRect().top - sp.getBoundingClientRect().top - Number(r.dataset.i) * rowH) < 0.01) }; })()`);
-  check('Mac：spacer 的 offsetTop 就是标题高度', geometry.offset === geometry.title && geometry.title > 0, JSON.stringify(geometry));
-  check('Mac：有标题时画出的第一行按扣掉标题的滚动值算，位置对得上', geometry.first === geometry.expected && geometry.placed, JSON.stringify(geometry));
+  check('Mac：列表上面留 4 点，spacer 的 offsetTop 就是它', geometry.offset === 4, JSON.stringify(geometry));
+  check('Mac：画出的第一行按扣掉留白的滚动值算，位置对得上', geometry.first === geometry.expected && geometry.placed, JSON.stringify(geometry));
 
-
-  // 标题行随内容滚走（不吸顶）：当前在第二页深处，标题已经在容器顶之上，容器顶那一点落在的真实行，序号对得上；
-  // 滚回顶部以及滚过几个点时，标题的位置恰好是 −滚动值。
-  const scrolled = await evaluate(`(() => { const p = document.getElementById('tree'), sp = document.querySelector('.spacer'), sec = document.querySelector('.section'),
-    rowH = parseFloat(sp.style.height) / ${ROOT_ROWS}, pr = p.getBoundingClientRect(), sr = sec.getBoundingClientRect();
+  // 那一行不随内容滚动；滚动之后容器顶那一点落在的真实行，序号对得上。
+  const scrolled = await evaluate(`(() => { const p = document.getElementById('tree'), sp = document.querySelector('.spacer'), bar = document.getElementById('searchbar'),
+    rowH = parseFloat(sp.style.height) / ${ROOT_ROWS}, pr = p.getBoundingClientRect(), before = bar.getBoundingClientRect().top;
     const hit = document.elementFromPoint(pr.left + pr.width / 2, pr.top + 2)?.closest('.row');
-    const at = n => { p.scrollTop = n; p.dispatchEvent(new Event('scroll')); return Math.round((sec.getBoundingClientRect().top - p.getBoundingClientRect().top) * 100) / 100; };
-    const result = { scroll: p.scrollTop, gone: sr.bottom <= pr.top + 0.01, position: getComputedStyle(sec).position, hit: hit ? Number(hit.dataset.i) : null,
-      expected: Math.floor((p.scrollTop - sp.offsetTop + 2) / rowH), buttons: sec.querySelectorAll('button').length };
-    const keep = p.scrollTop;
-    result.top0 = at(0); result.top7 = at(7); result.top13 = at(13);
-    p.scrollTop = keep; p.dispatchEvent(new Event('scroll'));
-    return result; })()`);
-  check('Mac：标题行随内容滚走（不吸顶），容器顶那一点的真实行序号对得上，标题里没有按钮', scrolled.scroll > 0 && scrolled.gone && scrolled.position === 'static' && scrolled.hit === scrolled.expected
-    && scrolled.top0 === 0 && scrolled.top7 === -7 && scrolled.top13 === -13 && scrolled.buttons === 0, JSON.stringify(scrolled));
+    return { scroll: p.scrollTop, stays: before === 0 && bar.getBoundingClientRect().bottom <= pr.top + 0.01, hit: hit ? Number(hit.dataset.i) : null, expected: Math.floor((p.scrollTop - sp.offsetTop + 2) / rowH) }; })()`);
+  check('Mac：那一行不随内容滚动，容器顶那一点的真实行序号对得上', scrolled.scroll > 0 && scrolled.stays && scrolled.hit === scrolled.expected, JSON.stringify(scrolled));
   // 滚到最底：最后一行完整可见，没有空白。
   const bottom = await evaluate(`(async () => { const p = document.getElementById('tree'); p.scrollTop = p.scrollHeight; p.dispatchEvent(new Event('scroll')); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const last = [...document.querySelectorAll('.row')].at(-1).getBoundingClientRect(), pr = p.getBoundingClientRect(); return { lastBottom: last.bottom, paneBottom: pr.bottom, text: [...document.querySelectorAll('.row')].at(-1).textContent }; })()`);
@@ -341,7 +342,7 @@ try {
   const rowHeight = () => evaluate(`document.querySelector('.row.entry').getBoundingClientRect().height`);
   await open('mac', 'mac', 'light');
   await rowCheck('Mac 浅色');
-  check('Mac：滚动位置为 0 时第一行紧挨标题，没被遮挡', await evaluate(`(() => { const sec = document.querySelector('.section').getBoundingClientRect(), row = document.querySelector('.row').getBoundingClientRect(); return row.top >= sec.bottom - 0.01 && row.top - sec.bottom < 1; })()`));
+  check('Mac：滚动位置为 0 时第一行在那一行下面 4 点，没被遮挡', await evaluate(`Math.abs(document.querySelector('.row').getBoundingClientRect().top - document.getElementById('searchbar').getBoundingClientRect().bottom - 4) < 0.01`));
   check('Mac：13px 时实际行高 26', (await rowHeight()) === 26, String(await rowHeight()));
   await evaluate(`postMessage({ harness: 'theme', kind: 'dark', fontSize: '20px' }, '*')`);
   await until(`document.documentElement.style.getPropertyValue('--coda-font-size') === '20px'`, '字号 20px 生效'); // 主题消息处理时同步重新量行高
@@ -352,7 +353,6 @@ try {
   const adjust = `(() => { const c = getComputedStyle(document.documentElement); return (c.getPropertyValue('text-size-adjust') || c.getPropertyValue('-webkit-text-size-adjust')) })()`;
   check('index.html：关掉了文字自动放大', (await evaluate(adjust)) === '100%');
   check('iPhone：行高 58', (await evaluate(`document.querySelector('.row.entry').getBoundingClientRect().height`)) === 58);
-  check('iPhone：不显示分区标题', await evaluate(`getComputedStyle(document.querySelector('.section')).display === 'none'`));
   await evaluate(`postMessage({ harness: 'theme', kind: 'dark' }, '*')`);
   await until(`document.documentElement.classList.contains('coda-dark')`, '换成深色');
   await rowCheck('iPhone 换深色后');
@@ -410,7 +410,7 @@ try {
   const menuBox = boxOf('menu'), subBox = boxOf('submenu');
   const inSafe = (p, { sl = 0, sr = 0, sb = 0 } = {}) => p.left >= sl && p.right <= p.w - sr && p.top >= 0 && p.bottom <= p.h - sb + 0.5;
   const aligned = p => new Set(p.items.map(x => x.textLeft)).size === 1; // 有对勾位的项，文字都从同一处开始
-  // 第一层：三个项，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
+  // 第一层：三个项，上面没有别的行，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
   const rootOk = (p, { hidden = false, ...safe } = {}) => p.shown && JSON.stringify(p.shape) === '["BUTTON","BUTTON","BUTTON"]' && JSON.stringify(p.items.map(x => x.name)) === JSON.stringify(ROOT_NAMES)
     && p.items.map(x => x.role).join() === 'menuitem,menuitemcheckbox,menuitem' && JSON.stringify(p.items.map(x => x.checked)) === JSON.stringify([null, String(hidden), null])
     && JSON.stringify(p.items.map(x => x.mark)) === JSON.stringify([false, hidden, false]) && JSON.stringify(p.items.map(x => x.arrow)) === '[false,false,true]'
@@ -436,15 +436,16 @@ try {
   const gridShown = `getComputedStyle(document.getElementById('grid')).visibility === 'visible' && document.querySelector('#grid .gi') !== null`;
   const treeShown = `getComputedStyle(document.getElementById('tree')).visibility === 'visible' && document.querySelector('.row.entry') !== null`;
 
-  // iPhone 树页顶部：返回（仅横屏）、根目录名、⋯，没有独立的排序按钮；⋯ 菜单完整在安全区内，项至少 44 点，再次激活只关闭；「显示」在菜单里切到下一层。
+  // iPhone 树页顶部只有一行：返回（仅横屏）、搜索框、⋯，没有单独的工具条和排序按钮；⋯ 菜单完整在安全区内，项至少 44 点，再次激活只关闭；「显示」在菜单里切到下一层。
   for (const [size, theme] of [['portrait', 'light'], ['landscape', 'light'], ['portrait', 'dark'], ['landscape', 'dark']]) {
     await open(size, 'ios', theme);
     const [sl, sr] = size === 'landscape' ? [59, 59] : [0, 0];
-    const top = await evaluate(`(() => { const b = document.getElementById('bar'), more = b.querySelector('[aria-label="更多"]'), r = more.getBoundingClientRect(), exit = b.querySelector('.exit');
-      return { title: b.querySelector('.bar-title').textContent, w: r.width, h: r.height, inside: r.right <= innerWidth - ${sr}, exitShown: exit.getClientRects().length > 0,
-        children: [...b.children].map(x => x.getAttribute('aria-label') ?? x.className.split(' ')[0]), sortButtons: b.querySelectorAll('[aria-label^="排序"]').length }; })()`);
-    check(`iPhone ${size} ${theme}：顶部工具条只有返回、根目录名和 44 点的 ⋯，没有排序按钮，返回${size === 'landscape' ? '显示' : '隐藏'}`,
-      top.title === 'demo-project' && top.w >= 44 && top.h >= 44 && top.inside && top.exitShown === (size === 'landscape') && JSON.stringify(top.children) === JSON.stringify(['exit', 'bar-title', '更多']) && top.sortButtons === 0, JSON.stringify(top));
+    const top = await evaluate(`(() => { const s = document.getElementById('searchbar'), more = s.querySelector('[aria-label="更多"]'), back = s.querySelector('[aria-label="返回"]'), f = s.querySelector('.sfield').getBoundingClientRect(), r = more.getBoundingClientRect(), b = back.getBoundingClientRect();
+      const mid = x => (x.top + x.bottom) / 2, shownBack = back.getClientRects().length > 0;
+      return { bar: document.getElementById('bar').getClientRects().length, rowH: s.getBoundingClientRect().height, field: f.height, w: r.width, h: r.height, inside: r.right <= innerWidth - ${sr}, backShown: shownBack,
+        level: Math.abs(mid(r) - mid(f)) < 1 && (!shownBack || Math.abs(mid(b) - mid(f)) < 1), order: [...s.children].map(x => x.getAttribute('aria-label') ?? x.className), sortButtons: document.querySelectorAll('[aria-label^="排序"]').length }; })()`);
+    check(`iPhone ${size} ${theme}：顶上只有一行（52 点）：返回（${size === 'landscape' ? '显示' : '隐藏'}）、36 点高的搜索框、44 点的 ⋯，在一条水平线上，没有单独的工具条和排序按钮`,
+      top.bar === 0 && top.rowH === 52 && top.field === 36 && top.w === 44 && top.h === 44 && top.inside && top.backShown === (size === 'landscape') && top.level && JSON.stringify(top.order) === '["返回","sfield","更多"]' && top.sortButtons === 0, JSON.stringify(top));
     await openMore('ios');
     const menu = await evaluate(menuBox);
     const expanded = await evaluate(`document.querySelector('[aria-label="更多"]').getAttribute('aria-expanded')`);
@@ -482,14 +483,14 @@ try {
     await pick('列表', 'ios', { done: treeShown, what: '选「列表」后目录树出现' });
   }
 
-  // Mac 的「更多」：控制页只把项目的 id 发回，这里照它的方式往页面发 { harness: 'toolbar', id }。第一层内容和 iPhone 相同，完整在页面内，贴右上角，宽度比 150 窄，再按一次关闭。
+  // Mac 的「⋯」：第一层内容和 iPhone 相同，完整在页面内，贴在按钮下面、右对齐，宽度比 150 窄，再按一次关闭。
   let flySubWidth = 0; // 侧面板的实测宽度：下面判断「窄侧栏里放不下」要用
   for (const theme of ['light', 'dark']) {
     await open('mac', 'mac', theme);
     await openMore('mac');
-    const mac = await evaluate(menuBox);
-    check(`Mac ${theme}：「更多」菜单第一层内容和 iPhone 相同，完整在页面内，贴右上角，宽 ${mac.width}（0.4.0 是 ${OLD_WIDTH.mac}）`,
-      rootOk(mac) && mac.w - mac.right <= 8 && mac.top <= 8 && mac.width < OLD_WIDTH.mac, JSON.stringify(mac));
+    const mac = await evaluate(menuBox), button = await evaluate(`(() => { const r = document.querySelector('#searchbar [aria-label="更多"]').getBoundingClientRect(); return { right: r.right, bottom: r.bottom }; })()`);
+    check(`Mac ${theme}：「⋯」菜单第一层内容和 iPhone 相同，完整在页面内，贴在按钮下面、右对齐，宽 ${mac.width}（0.4.0 是 ${OLD_WIDTH.mac}）`,
+      rootOk(mac) && mac.top >= button.bottom && mac.top - button.bottom <= 6 && Math.abs(mac.right - button.right) <= 1 && mac.width < OLD_WIDTH.mac, JSON.stringify({ mac, button }));
     await shoot(`mac-sidebar-${theme}-menu`);
     await openMore('mac');
     check(`Mac ${theme}：再按一次「更多」只关闭`, await evaluate(menuClosed));
@@ -620,18 +621,6 @@ try {
   // latest-notes 是指向 notes.txt 的链接，大小相同，平手按名字，所以它在前。
   check('Mac：选「大小」回到顶部，文件夹在前，最大的文件排在文件的最前', bySize.top === 0 && bySize.firstDir === 'assets' && bySize.firstFile === 'latest-notes', JSON.stringify(bySize));
 
-  // 根目录名很长：iPhone 截断名字，⋯ 完整。
-  await open('portrait', 'ios', 'light');
-  const longName = await evaluate(`(() => { const b = document.getElementById('bar'), title = b.querySelector('.bar-title'); title.textContent = 'a-project-folder-with-an-extremely-long-name-that-cannot-fit-in-the-bar-at-all';
-    const more = b.querySelector('[aria-label="更多"]').getBoundingClientRect(), tr = title.getBoundingClientRect();
-    return { truncated: title.scrollWidth > title.clientWidth, moreW: more.width, moreInside: more.right <= innerWidth && more.left >= tr.right - 0.5, titleInside: tr.left >= 0 }; })()`);
-  check('iPhone：根目录名长时截断名字，⋯ 完整', longName.truncated && longName.moreInside && longName.titleInside && longName.moreW >= 44, JSON.stringify(longName));
-  // Mac 的标题行：根目录名很长时截断，不换行。
-  await open('narrow', 'mac', 'light');
-  const macTitle = await evaluate(`(() => { const sec = document.querySelector('.section'); sec.textContent = 'a-project-folder-with-an-extremely-long-name-that-cannot-fit-in-a-narrow-sidebar';
-    return { truncated: sec.scrollWidth > sec.clientWidth, oneLine: sec.getBoundingClientRect().height < 40, inside: sec.getBoundingClientRect().right <= innerWidth }; })()`);
-  check('Mac：标题行根目录名很长时截断，一行', macTitle.truncated && macTitle.oneLine && macTitle.inside, JSON.stringify(macTitle));
-
   // 行菜单：路径可以折行，不超出页面；大小 · 完整修改时间不折行。Mac 在窄侧栏里右键，iPhone 长按。
   const rowMenu = `(() => { const m = document.getElementById('menu'), r = m.getBoundingClientRect(), path = m.querySelector('.menu-path'), info = m.querySelector('.menu-info'), line = parseFloat(getComputedStyle(info).lineHeight);
     return { shown: !m.hidden, path: path.textContent, pathLines: Math.round(path.getBoundingClientRect().height / parseFloat(getComputedStyle(path).lineHeight)), infoLines: Math.round(info.getBoundingClientRect().height / line),
@@ -651,14 +640,19 @@ try {
   const kept = await evaluate(`(() => { const p = document.getElementById('tree'); p.scrollTop = 40; p.dispatchEvent(new Event('scroll')); return p.scrollTop; })()`);
   await evaluate(`window.__open([...document.querySelectorAll('.row.file')].find(r => r.textContent.includes('notes.txt')))`);
   await until(`document.querySelector('.text')`, 'Mac 预览出现');
-  const mac = await evaluate(`(() => { const buttons = [...document.querySelectorAll('.phead button.icon:not([aria-label="返回"])')];
+  const headIcons = `(() => { const buttons = [...document.querySelectorAll('.phead button.icon:not([aria-label="返回"])')].filter(x => x.getClientRects().length > 0);
     return { labels: buttons.map(x => x.getAttribute('aria-label') + '/' + x.title), sizes: buttons.map(x => x.getBoundingClientRect().width), meta: document.querySelector('.pmeta').textContent,
-      headIcon: document.querySelector('.pico svg') !== null, inside: buttons.every(x => x.getBoundingClientRect().right <= innerWidth) }; })()`);
-  check('Mac：预览头部有文件图标、拷贝路径和窗口两个图标按钮（28 点，有 aria-label 和 title）', JSON.stringify(mac.labels) === JSON.stringify(['拷贝路径/拷贝路径', '窗口/窗口']) && mac.sizes.every(x => x === 28) && mac.headIcon && mac.inside, JSON.stringify(mac));
+      headIcon: document.querySelector('.pico svg') !== null, inside: buttons.every(x => x.getBoundingClientRect().right <= innerWidth) }; })()`;
+  const side = await evaluate(headIcons);
+  check('Mac 280 点：预览头部有文件图标、刷新、窗口两个图标按钮（28 点，有 aria-label 和 title），没有拷贝路径', JSON.stringify(side.labels) === JSON.stringify(['刷新/刷新', '窗口/窗口']) && side.sizes.every(x => x === 28) && side.headIcon && side.inside, JSON.stringify(side));
+  await setViewport('mac360', 'mac');
+  const mac = await evaluate(headIcons);
+  check('Mac 360 点：预览头部有文件图标、拷贝路径、刷新、窗口三个图标按钮（28 点，有 aria-label 和 title）', JSON.stringify(mac.labels) === JSON.stringify(['拷贝路径/拷贝路径', '刷新/刷新', '窗口/窗口']) && mac.sizes.every(x => x === 28) && mac.headIcon && mac.inside, JSON.stringify(mac));
+  await setViewport('mac', 'mac');
   check('Mac：元信息是 行数 · 大小', /^300 行 · \d/.test(mac.meta), mac.meta);
 
   // 预览头部最左边的返回：和其他图标按钮同样 28 点，点了回到目录树，滚动位置和展开状态不变。
-  const back = await evaluate(`(() => { const head = document.querySelector('.phead'), b = head.firstElementChild, r = b.getBoundingClientRect(), o = head.querySelector('button.icon:not([aria-label="返回"])').getBoundingClientRect();
+  const back = await evaluate(`(() => { const head = document.querySelector('.phead'), b = head.firstElementChild, r = b.getBoundingClientRect(), o = head.querySelector('button.icon[aria-label="刷新"]').getBoundingClientRect();
     return { label: b.getAttribute('aria-label') + '/' + b.title, icon: b.classList.contains('icon') && b.querySelector('svg') !== null, w: r.width, h: r.height, ow: o.width, oh: o.height, leftmost: r.left < head.querySelector('.pico').getBoundingClientRect().left && r.left >= 0 }; })()`);
   check('Mac：预览头部最左边是「返回」图标按钮，尺寸和其他图标按钮一致', back.label === '返回/返回' && back.icon && back.leftmost && back.w === back.ow && back.h === back.oh && back.w === 28, JSON.stringify(back));
   await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // 无头 Chrome 的页面默认没有焦点，document.hasFocus() 为假
@@ -836,47 +830,45 @@ try {
   await until(`getComputedStyle(document.getElementById('tree')).visibility === 'visible'`, '横屏返回关属性页');
   check('iPhone 横屏：「返回」在属性页里关属性页，没有离开视图，并重新声明根层', await evaluate(`location.pathname === '/view/index.html' && JSON.stringify(window.__backs) === '[["资源管理器"],[]]'`));
 
-  // ---- 0.5.0 第 3 步：属性页上的工具条、类型图标的颜色、Mac 的缩进线 ----
-  // 属性页上没有 ⋯：Mac 的原生工具栏声明空数组，iPhone 的页内工具条只剩返回和标题；退出恢复。
+  // ---- 属性页上的「返回」、类型图标的颜色、Mac 的缩进线 ----
+  // 属性页盖住了那一行：Mac 只有头部的返回；iPhone 顶上单独一条只有返回（横屏才显示）；退出恢复。
   await open('mac', 'mac', 'light');
   await openInfo('mac', 'notes.txt', `document.querySelectorAll('#info .irow').length >= 5`);
-  await until(`window.__rpc.toolbars.at(-1)?.length === 0`, '属性页上原生工具栏撤空');
-  check('Mac：属性页上原生工具栏没有「更多」（声明了空数组）', await evaluate(`window.__rpc.toolbars.at(-1).length === 0`));
+  check('Mac：属性页盖住那一行，没有另外的工具条', await evaluate(`document.getElementById('browse').inert && document.getElementById('bar').getClientRects().length === 0`));
   await leaveInfo('mac');
-  await until(`JSON.stringify(window.__rpc.toolbars.at(-1)?.map(x => x.id)) === '["more"]'`, '退出属性页后恢复「更多」');
-  check('Mac：退出属性页后「更多」恢复', true);
-  const phoneBar = `[...document.querySelectorAll('#bar > *')].map(x => x.classList.contains('exit') ? 'exit' : x.classList.contains('bar-title') ? 'title' : x.getAttribute('aria-label'))`;
-  // 工具条的实际占位：整条是否显示、高度，以及可见的按钮。
+  await until(`!document.getElementById('browse').inert`, '退出属性页');
+  check('Mac：退出属性页后那一行恢复可点', true);
+  // 顶上单独那一条的实际占位：整条是否显示、高度，以及可见的按钮。
   const barBox = `(() => { const b = document.getElementById('bar'), r = b.getBoundingClientRect(), shown = [...b.querySelectorAll('button')].filter(x => x.getClientRects().length > 0);
-    return { display: getComputedStyle(b).display, height: r.height, top: r.top, shown: shown.map(x => x.textContent), clickable: shown.map(x => { const q = x.getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('button') === x; }),
-      title: b.querySelector('.bar-title')?.textContent ?? null, more: b.querySelector('[aria-label="更多"]') !== null, headTop: document.querySelector('#info .phead')?.getBoundingClientRect().top }; })()`;
+    return { hidden: b.hidden, display: getComputedStyle(b).display, height: r.height, names: [...b.children].map(x => x.textContent), shown: shown.map(x => x.textContent), clickable: shown.map(x => { const q = x.getBoundingClientRect(); return document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)?.closest('button') === x; }),
+      headTop: document.querySelector('#info .phead')?.getBoundingClientRect().top }; })()`;
   // 只改视口，不重载页面：旋转屏幕。
   const rotate = size => setViewport(size, 'ios');
   const readTree = async size => {
-    const names = await evaluate(phoneBar), box = await evaluate(barBox);
-    check(`iPhone ${size}：目录树上工具条是 返回、根目录名、更多`, JSON.stringify(names) === '["exit","title","更多"]' && box.title === 'demo-project' && box.more && box.height >= 44, JSON.stringify({ names, box }));
+    const box = await evaluate(barBox);
+    check(`iPhone ${size}：目录树上没有单独那一条`, box.hidden && box.height === 0, JSON.stringify(box));
   };
   const readInfo = async size => {
-    const names = await evaluate(phoneBar), box = await evaluate(barBox), land = size === 'landscape';
-    check(`iPhone ${size}：属性页上工具条只有返回，没有根目录名和 ⋯`, JSON.stringify(names) === '["exit"]' && box.title === null && !box.more, JSON.stringify({ names, box }));
+    const box = await evaluate(barBox), land = size === 'landscape';
+    check(`iPhone ${size}：属性页上那一条只有返回`, !box.hidden && JSON.stringify(box.names) === '["返回"]', JSON.stringify(box));
     if (land) check('iPhone landscape：属性页上只有「返回」，可见、至少 44 点、点得到', box.display !== 'none' && JSON.stringify(box.shown) === '["返回"]' && box.clickable.every(Boolean) && box.height >= 44, JSON.stringify(box));
-    else check('iPhone portrait：属性页上整条工具条不占高度，头部贴着顶', box.display === 'none' && box.height === 0 && box.headTop === 0, JSON.stringify(box));
+    else check('iPhone portrait：属性页上整条不占高度，头部贴着顶', box.display === 'none' && box.height === 0 && box.headTop === 0, JSON.stringify(box));
   };
   for (const size of ['portrait', 'landscape']) {
     await open(size, 'ios', 'light');
     await readTree(size);
     await openInfo('ios', 'notes.txt', `document.querySelectorAll('#info .irow').length >= 5`);
-    await until(`JSON.stringify(${phoneBar}) === '["exit"]'`, '属性页上工具条只剩返回');
+    await until(`!document.getElementById('bar').hidden`, '属性页上出现返回');
     await readInfo(size);
     if (size === 'landscape') {
       await evaluate(`document.querySelector('#bar .exit').click()`);
       await until(`getComputedStyle(document.getElementById('tree')).visibility === 'visible'`, '横屏返回关属性页');
       check('iPhone landscape：点「返回」回到目录树，没有离开视图', await evaluate(`location.pathname === '/view/index.html'`));
     } else await leaveInfo('ios');
-    await until(`JSON.stringify(${phoneBar}) === '["exit","title","更多"]'`, '退出属性页后根目录名和 ⋯ 恢复');
+    await until(`document.getElementById('bar').hidden`, '退出属性页后那一条收起');
     await readTree(size);
   }
-  // 旋转：属性页开着时竖到横、横到竖，工具条跟着变；退出后根目录名和 ⋯ 都在。
+  // 旋转：属性页开着时竖到横、横到竖，那一条跟着变；退出后收起。
   for (const [from, to] of [['portrait', 'landscape'], ['landscape', 'portrait']]) {
     await open(from, 'ios', 'light');
     await openInfo('ios', 'notes.txt', `document.querySelectorAll('#info .irow').length >= 5`);
@@ -886,7 +878,7 @@ try {
     await frames();
     await readInfo(to);
     await leaveInfo('ios');
-    await until(`JSON.stringify(${phoneBar}) === '["exit","title","更多"]'`, '旋转后退出属性页');
+    await until(`document.getElementById('bar').hidden`, '旋转后退出属性页');
     await readTree(to);
   }
 
@@ -1093,7 +1085,9 @@ try {
   const clickCell = name => evaluate(`window.__open([...document.querySelectorAll('#grid .cell')].find(c => c.querySelector('.gname').textContent === ${JSON.stringify(name)}))`);
   const gridScroll = () => evaluate(`${bodyOf}.scrollTop`);
   const setGridScroll = top => evaluate(`(() => { const b = ${bodyOf}; b.scrollTop = ${top}; b.dispatchEvent(new Event('scroll')); return b.scrollTop; })()`);
-  const headName = `document.querySelector('#grid .gname-head')?.textContent`;
+  const rowBack = `document.querySelector('#searchbar [aria-label="返回"]')`;
+  const atRoot = `${rowBack}.hidden`; // Mac：根目录没有返回
+  const inDir = child => `!${atRoot} && ${gridNames}.includes(${JSON.stringify(child)})`; // 进到哪一层看里面的条目
 
   // 两端、两种外观：单元格的尺寸、列数、不超出容器；文件夹是强调色；长名字折两行并截断，单元格高度不变。
   const GRID_SIZES = [['mac', 'mac', 72], ['narrow', 'mac', 72], ['portrait', 'ios', 88], ['landscape', 'ios', 88]];
@@ -1113,8 +1107,8 @@ try {
       check(`${label}：文件夹的图标是强调色，不能打开的条目不上彩色`, await evaluate(`(() => { const dir = getComputedStyle(document.querySelector('#grid .cell.dir .gico')).color, probe = document.createElement('i'); probe.style.color = 'var(--coda-accent)'; document.body.append(probe);
         const accent = getComputedStyle(probe).color; probe.remove(); const dead = document.querySelector('#grid .cell.dead'); return dir === accent && (!dead || getComputedStyle(dead.querySelector('.gico')).color !== accent); })()`));
       check(`${label}：目录树面板不可见，网格面板可见`, await evaluate(`getComputedStyle(document.getElementById('tree')).visibility === 'hidden' && getComputedStyle(document.getElementById('grid')).visibility === 'visible'`));
-      if (platform === 'mac') check(`${label}：头部是根目录名，没有返回键`, (await evaluate(headName)) === 'demo-project' && (await evaluate(`document.querySelectorAll('#grid .ghead button').length`)) === 0);
-      else check(`${label}：没有页内头部（原生返回），工具条标题是根目录名`, (await evaluate(`getComputedStyle(document.querySelector('#grid .ghead')).display`)) === 'none' && (await evaluate(`document.querySelector('.bar-title')?.textContent`)) === 'demo-project');
+      if (platform === 'mac') check(`${label}：根目录没有返回键`, await evaluate(`${rowBack}.getClientRects().length === 0`));
+      else check(`${label}：没有单独的工具条，返回只在横屏出现`, await evaluate(`document.getElementById('bar').getClientRects().length === 0 && (${rowBack}.getClientRects().length > 0) === ${size === 'landscape'}`));
       await shoot(`grid-${size}-${theme}`);
     }
   }
@@ -1126,46 +1120,50 @@ try {
     return { left: Math.min(...cells.map(c => c.getBoundingClientRect().left)), right: Math.max(...cells.map(c => c.getBoundingClientRect().right)), w: innerWidth, bottom: last.bottom, paneBottom: box.bottom, text: cells.at(-1).textContent }; })()`);
   check('图标视图 iPhone 横屏：左右留出安全区，滚到底最后一行完整可见（底部安全区之上）', safe.left >= 59 && safe.right <= safe.w - 59 && safe.text.includes('zz-119') && safe.bottom <= safe.paneBottom - 21 + 0.5, JSON.stringify(safe));
 
-  // 真实交互（Mac）：单击进入、头部返回、回去恢复位置；进入时回到顶部。
+  // 真实交互（Mac）：单击进入、返回、回去恢复位置；进入时回到顶部。
   await openGrid('mac', 'mac', 'light');
-  const rootTop = await setGridScroll(240);
+  const rootTop = await setGridScroll(150);
   await clickCell('docs');
-  await until(`${headName} === 'docs'`, '进入 docs');
+  await until(inDir('README.md'), '进入 docs');
   await settled('进入 docs');
-  const entered1 = { scroll: await gridScroll(), back: await evaluate(`document.querySelectorAll('#grid .ghead button[aria-label="返回"]').length`), names: (await evaluate(gridNames)).slice(0, 4) };
-  check('图标视图：单击文件夹进入这一层，头部有返回键和目录名，进入后在顶部', entered1.scroll === 0 && entered1.back === 1 && entered1.names.includes('README.md'), JSON.stringify(entered1));
-  await evaluate(`document.querySelector('#grid .ghead button').click()`);
-  await until(`${headName} === 'demo-project'`, '回到根目录');
+  const entered1 = { scroll: await gridScroll(), back: await evaluate(`${rowBack}.getClientRects().length > 0`), names: (await evaluate(gridNames)).slice(0, 4) };
+  check('图标视图：单击文件夹进入这一层，搜索框左边出现返回，进入后在顶部', entered1.scroll === 0 && entered1.back && entered1.names.includes('README.md'), JSON.stringify(entered1));
+  await evaluate(`${rowBack}.click()`);
+  await until(atRoot, '回到根目录');
   await frames();
   check('图标视图：回上一层恢复进去之前的滚动位置，视口里没有空白', (await gridScroll()) === rootTop && (await evaluate(gridCovered)).length === 0, `${await gridScroll()} / ${rootTop}`);
   await clickCell('docs');
-  await until(`${headName} === 'docs'`, '再进 docs');
+  await until(inDir('README.md'), '再进 docs');
   await clickCell(LONG_DIR);
-  await until(`${headName} === '${LONG_DIR}'`, '进入长目录名');
-  check('图标视图：头部标题是当前目录名（长名字截断不撑破头部）', await evaluate(`(() => { const h = document.querySelector('#grid .ghead'), n = h.querySelector('.gname-head'); return h.scrollWidth <= h.clientWidth + 1 && n.scrollWidth >= n.clientWidth; })()`));
+  await until(inDir(LONG_SUB), '进入长目录名');
+  await openMore('mac');
+  const nested = await evaluate(menuBox);
+  check('图标视图进了文件夹：「⋯」菜单第一项是「刷新」，上面没有别的行', rootOk(nested), JSON.stringify(nested));
+  await shoot('grid-mac-nested-menu');
+  await openMore('mac');
   await shoot('grid-mac-nested');
 
   // 保存和恢复（真实的 setState/getState）：根目录滚到某处、进入 docs，存下之后重新载入，回到 docs，位置在，往上一层回到顶部之外的……（内存的记录没了，回到顶部）。
   await openGrid('mac', 'mac', 'light');
   await clickCell('docs');
-  await until(`${headName} === 'docs'`, '进入 docs');
+  await until(inDir('README.md'), '进入 docs');
   await until(`Object.values(JSON.parse(sessionStorage.getItem('harness-state:files') || '{"sessions":{}}').sessions).some(x => x.cwd === 'docs')`, 'cwd 存进保存的状态');
   await open('mac', 'mac', 'light', { keep: true, ready: '#grid .gi' });
-  await until(`${headName} === 'docs' && ${gridNames}.includes('README.md')`, '重新载入后回到 docs，条目到了'); // 标题先于条目出现：要等条目
+  await until(inDir('README.md'), '重新载入后回到 docs，条目到了');
   check('图标视图：重新载入后回到保存的目录', (await evaluate(gridNames)).includes('README.md'), JSON.stringify((await evaluate(gridNames)).slice(0, 4)));
-  await evaluate(`document.querySelector('#grid .ghead button').click()`);
-  await until(`${headName} === 'demo-project'`, '往上一层');
+  await evaluate(`${rowBack}.click()`);
+  await until(atRoot, '往上一层');
   await frames();
   check('图标视图：重建后再往上一层回到顶部（上层的记录只在内存里）', (await gridScroll()) === 0);
 
   // 恢复的位置比内容还大（内容变少）：浏览器夹到能到的最大值，不跳回顶部也不越界。
   await openGrid('mac', 'mac', 'light');
   await clickCell('docs');
-  await until(`${headName} === 'docs'`, '进入 docs');
+  await until(inDir('README.md'), '进入 docs');
   await until(`Object.values(JSON.parse(sessionStorage.getItem('harness-state:files') || '{"sessions":{}}').sessions).some(x => x.cwd === 'docs')`, 'cwd 存进保存的状态');
   await evaluate(`(() => { const key = 'harness-state:files', st = JSON.parse(sessionStorage.getItem(key)); for (const record of Object.values(st.sessions)) record.scroll.grid = 99999; sessionStorage.setItem(key, JSON.stringify(st)); })()`);
   await open('mac', 'mac', 'light', { keep: true, ready: '#grid .gi' });
-  await until(`${headName} === 'docs' && ${gridNames}.includes('README.md')`, '重新载入后回到 docs，条目到了'); // 标题先于条目出现：要等条目
+  await until(inDir('README.md'), '重新载入后回到 docs，条目到了');
   await frames();
   const clamped = await evaluate(`(() => { const b = ${bodyOf}; return { top: b.scrollTop, max: b.scrollHeight - b.clientHeight }; })()`);
   check('图标视图：恢复的位置大于内容时用能到的最大值（不越界）', clamped.top === clamped.max && clamped.top >= 0, JSON.stringify(clamped));
@@ -1195,13 +1193,13 @@ try {
   const backs = await evaluate(`window.__backs`);
   check('图标视图 iPhone：coda.back 声明上层的标题（由远到近，不含当前页）', JSON.stringify(backs.at(-1)) === JSON.stringify(['demo-project', 'docs']), JSON.stringify(backs));
   await evaluate(`postMessage({ harness: 'back' }, '*')`);
-  await until(`document.querySelector('.bar-title').textContent === 'docs'`, '原生返回退了一层');
-  check('图标视图 iPhone：原生返回退一层，工具条标题跟着变，路径重新声明', JSON.stringify((await evaluate(`window.__backs`)).at(-1)) === JSON.stringify(['demo-project']) && (await evaluate(gridNames)).includes('README.md'));
+  await until(`${gridNames}.includes('README.md')`, '原生返回退了一层');
+  check('图标视图 iPhone：原生返回退一层，路径重新声明', JSON.stringify((await evaluate(`window.__backs`)).at(-1)) === JSON.stringify(['demo-project']) && (await evaluate(gridNames)).includes('README.md'));
   await shoot('grid-ios-nested');
   await openGrid('landscape', 'ios', 'light');
   await clickCell('docs');
   await until(`${gridNames}.includes('README.md')`, '横屏进入 docs');
-  await evaluate(`document.querySelector('.bar .exit').click()`);
+  await evaluate(`document.querySelector('#searchbar [aria-label="返回"]').click()`);
   await until(`${gridNames}.includes('zz-000.txt') || ${gridNames}.includes('src')`, '横屏返回退一层');
   check('图标视图 iPhone 横屏：页内返回先退目录，不关视图', (await evaluate(`window.__backs`)).length >= 1 && !(await evaluate(gridNames)).includes('README.md'));
 
@@ -1419,7 +1417,7 @@ try {
   const reqCount = (type, path, offset) => evaluate(`window.__rpc.log.filter(m => m.type === ${JSON.stringify(type)} && m.path === ${JSON.stringify(path)}${offset === undefined ? '' : ` && m.offset === ${offset}`}).length`);
   const where = `(() => { const q = s => [...document.querySelectorAll(s)].map(x => x.querySelector('.name, .gname').textContent), pv = document.getElementById('preview'), a = document.activeElement;
     return { sel: q('.row.sel, .cell.sel'), open: q('.row.dir[aria-expanded="true"]'), preview: !pv.classList.contains('off'), active: a?.id || a?.className || a?.tagName || null, menu: !document.getElementById('menu').hidden }; })()`;
-  const spotBlank = `(() => { const r = document.querySelector('.section').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; })()`; // 目录树顶上根目录名那一行：不在任何条目上
+  const spotBlank = `(() => { const r = document.getElementById('tree').getBoundingClientRect(); return { x: r.left + 6, y: r.top + 2 }; })()`; // 目录树顶上的留白：不在任何条目上
   await frames();
 
   await open('mac', 'mac', 'light');
@@ -1558,7 +1556,8 @@ try {
   const a2 = await backed();
   check('预览里 ⌘↑（pre 里有选区）：返回，目录树没被滚走', picked && a2.tree && a2.top === savedTop, JSON.stringify({ picked, ...a2 }));
   await reopen();
-  await openMoreNow('mac');
+  await evaluate(`(() => { const t = document.querySelector('#preview .text'), r = t.getBoundingClientRect(), range = document.createRange(); range.setStart(t.firstChild ?? t, 0); range.setEnd(t.firstChild ?? t, 1); getSelection().removeAllRanges(); getSelection().addRange(range);
+    t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); })()`);
   check('菜单开着（前提）', (await evaluate(where)).menu);
   await pressKey('ArrowUp', META);
   await frames();
@@ -1612,19 +1611,19 @@ try {
   const cellAt = async (name, part) => { // 网格是虚拟化的：先回顶部（src、notes.txt、LICENSE 都在前几行），再把目标滚到中间
     await evaluate(`${bodyOf}.scrollTop = 0`); await frames();
     await evaluate(`(${cellBy(name)})?.scrollIntoView({ block: 'center' })`); await frames(); return centerOf(cellBy(name), part); };
-  const gridWhere = () => evaluate(`(() => { const w = ${where}; return { ...w, head: document.querySelector('#grid .gname-head')?.textContent }; })()`);
-  const backGrid = async () => { await realClick(await centerOf(`document.querySelector('#grid .ghead button[aria-label="返回"]')`)); await until(`${headName} === 'demo-project'`, '返回上一层'); await settled('返回上一层'); await frames(); };
+  const gridWhere = () => evaluate(`(() => { const w = ${where}; return { ...w, root: ${atRoot} }; })()`);
+  const backGrid = async () => { await realClick(await centerOf(rowBack)); await until(atRoot, '返回上一层'); await settled('返回上一层'); await frames(); };
   const backPreview = async () => { await realClick(await centerOf(`document.querySelector('.phead button[aria-label="返回"]')`)); await until(`document.getElementById('preview').classList.contains('off')`, '预览返回图标视图'); await frames(); };
   for (const part of ['.gname', '.gico']) {
     const listed = await reqCount('list', 'src');
     await realClick(await cellAt('src', part), 2);
-    await until(`${headName} === 'src'`, `双击 src（${part}）进入`);
+    await until(inDir('app.js'), `双击 src（${part}）进入`);
     await settled('进入 src');
     const inSrc = await gridWhere();
-    check(`图标视图真实双击文件夹（点 ${part}）：进入 src 恰好一次，选中清空`, await reqCount('list', 'src') === listed + 1 && inSrc.head === 'src' && inSrc.sel.length === 0, JSON.stringify({ listed, inSrc }));
+    check(`图标视图真实双击文件夹（点 ${part}）：进入 src 恰好一次，选中清空`, await reqCount('list', 'src') === listed + 1 && !inSrc.root && inSrc.sel.length === 0, JSON.stringify({ listed, inSrc }));
     await backGrid();
     const back = await gridWhere();
-    check(`图标视图（点 ${part} 进入后）头部返回：回到上一层，选中的是 src`, back.sel.join() === 'src' && back.head === 'demo-project', JSON.stringify(back));
+    check(`图标视图（点 ${part} 进入后）返回：回到上一层，选中的是 src`, back.sel.join() === 'src' && back.root, JSON.stringify(back));
   }
   for (const [name, part, what] of [['notes.txt', '.gico', '图标'], ['LICENSE', '.gname', '名字']]) {
     if (name === 'notes.txt') { await realClick(await cellAt('package.json', '.gname')); await frames(); }
@@ -1668,11 +1667,11 @@ try {
     // 只有一行标题：顶部工具条在预览时只给「返回」（竖屏整条不显示，横屏只显示返回），标题和 ⋯ 在预览头部。
     const top = await evaluate(`(() => { const bar = document.getElementById('bar'), b = bar.getBoundingClientRect(), shown = [...bar.querySelectorAll('button')].filter(x => x.getClientRects().length > 0), head = document.querySelector('#preview .phead'), h = head.getBoundingClientRect();
       const more = head.querySelector('button[aria-label="更多"]'), m = more?.getBoundingClientRect();
-      return { barDisplay: getComputedStyle(bar).display, barHeight: b.height, barTitle: bar.querySelector('.bar-title') !== null, shown: shown.map(x => x.getAttribute('aria-label') ?? x.textContent), shownH: shown.map(x => x.getBoundingClientRect().height),
+      return { barDisplay: getComputedStyle(bar).display, barHeight: b.height, shown: shown.map(x => x.getAttribute('aria-label') ?? x.textContent), shownH: shown.map(x => x.getBoundingClientRect().height),
         headTop: h.top, safeTop: parseFloat(getComputedStyle(document.body).paddingTop), name: head.querySelector('.pname').textContent, moreH: m?.height, moreW: m?.width, moreInside: !!m && m.left >= h.left && m.right <= h.right + 0.5 && m.top >= h.top - 0.5 && m.bottom <= h.bottom + 0.5, moreRight: !!m && h.right - m.right < 16,
         meta: document.querySelector('.pmeta').textContent, copyInHead: head.querySelectorAll('button[aria-label="拷贝路径"]').length, backInHead: head.querySelectorAll('button[aria-label="返回"]').length }; })()`);
     check(`iPhone ${size}：预览时${land ? '顶部只有「返回」一条，没有标题' : '顶部工具条整条不显示，头部贴着顶'}；页面只有预览头部一行标题（${top.name}）`,
-      top.name === 'notes.txt' && !top.barTitle && (land ? JSON.stringify(top.shown) === '["返回"]' && top.shownH.every(x => x >= 44) : top.barDisplay === 'none' && top.barHeight === 0 && top.headTop === top.safeTop), JSON.stringify(top));
+      top.name === 'notes.txt' && (land ? JSON.stringify(top.shown) === '["返回"]' && top.shownH.every(x => x >= 44) : top.barDisplay === 'none' && top.barHeight === 0 && top.headTop === top.safeTop), JSON.stringify(top));
     check(`iPhone ${size}：预览头部右边有 44 点的 ⋯，完整在头部里；头部没有拷贝和返回按钮，元信息是 行数 · 大小`, top.moreH >= 44 && top.moreW >= 44 && top.moreInside && top.moreRight && top.copyInHead === 0 && top.backInHead === 0 && top.meta.startsWith(`${LONG_LINES} 行 · `), JSON.stringify(top));
     // ⋯ 菜单：只有刷新和拷贝路径（相对路径）。
     await openMore('ios');
@@ -1748,7 +1747,7 @@ try {
   await settled('图标视图第二页');
   await evaluate(`(() => { const b = ${gridBody}; b.scrollTop = 4000; b.dispatchEvent(new Event('scroll')); })()`);
   await frames();
-  const gridSnap = () => evaluate(`(() => ({ top: ${gridBody}.scrollTop, spacer: document.querySelector('#grid .gspacer').style.height, head: document.querySelector('#grid .gname-head')?.textContent,
+  const gridSnap = () => evaluate(`(() => ({ top: ${gridBody}.scrollTop, spacer: document.querySelector('#grid .gspacer').style.height,
     first: document.querySelector('#grid .cell')?.textContent, back: JSON.stringify((window.__backs ?? []).at(-1) ?? null) }))()`);
   const gBefore = await gridSnap();
   const pick2 = await firstVisible('#grid .gi', gridBody);
@@ -1763,7 +1762,7 @@ try {
   await frames();
   const gAfter = await gridSnap();
   check('iPhone 图标视图：一次返回只关预览，仍在 bulk 里，滚动位置、总高度、第一个可见单元格不变，路径回到 [根目录名]',
-    gBefore.top >= 3900 && gAfter.top === gBefore.top && gAfter.spacer === gBefore.spacer && gAfter.head === 'bulk' && gAfter.first === gBefore.first && gAfter.back === JSON.stringify(['bulk-project']), JSON.stringify({ gBefore, gAfter }));
+    gBefore.top >= 3900 && gAfter.top === gBefore.top && gAfter.spacer === gBefore.spacer && gAfter.first === gBefore.first && gAfter.back === JSON.stringify(['bulk-project']), JSON.stringify({ gBefore, gAfter }));
   await realClick(await centerOf(cellBy(pick2)));
   await until(previewOn, '图标视图：再次打开');
   await backEvent();
@@ -1773,15 +1772,16 @@ try {
   check('iPhone 图标视图：再开一次文件，两次返回（关预览、退一层）到根目录，路径为空', await lastBack() === JSON.stringify([]));
   await fetch(`${serverUrl}ctl?action=session:A`);
 
-  // 说明区（会话 ZZ 没有可浏览的目录）：顶部工具条的按钮点得到、不在 inert 里。
+  // 说明区（会话 ZZ 没有可浏览的目录）：盖住了那一行，下面有「刷新」；横屏顶上单独一条「返回」。按钮都点得到、不在 inert 里。
   await fetch(`${serverUrl}ctl?action=session:ZZ`);
   for (const size of ['portrait', 'landscape']) {
     const land = size === 'landscape';
-    await open(size, 'ios', 'light', { ready: '#notice:not(.off) p' });
-    const usable = await evaluate(`(() => { const buttons = [...document.querySelectorAll('#bar button')].filter(x => x.getClientRects().length > 0);
+    await open(size, 'ios', 'light', { ready: '#notice:not(.off) button' });
+    const usable = await evaluate(`(() => { const buttons = [...document.querySelectorAll('#bar button, #notice button')].filter(x => x.getClientRects().length > 0);
       const reach = buttons.map(x => { const r = x.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit?.closest('button') === x && !x.closest('[inert]'); });
-      return { names: buttons.map(x => x.getAttribute('aria-label') ?? x.textContent), reach, notice: document.getElementById('notice').textContent, noticeShown: !document.getElementById('notice').classList.contains('off') }; })()`);
-    check(`iPhone ${size}：说明区下顶部工具条的按钮都点得到（${land ? '返回、更多' : '更多'}），说明区在显示`, usable.noticeShown && usable.notice !== '' && JSON.stringify(usable.names) === JSON.stringify(land ? ['返回', '更多'] : ['更多']) && usable.reach.every(Boolean), JSON.stringify(usable));
+      return { names: buttons.map(x => x.textContent), reach, notice: document.getElementById('notice').textContent, noticeShown: !document.getElementById('notice').classList.contains('off') }; })()`);
+    check(`iPhone ${size}：说明区下的按钮都点得到（${land ? '返回、刷新' : '刷新'}），说明区在显示`, usable.noticeShown && usable.notice !== '' && JSON.stringify(usable.names) === JSON.stringify(land ? ['返回', '刷新'] : ['刷新']) && usable.reach.every(Boolean), JSON.stringify(usable));
+    await shoot(`ios-${size}-notice`);
   }
   await fetch(`${serverUrl}ctl?action=session:A`);
 
@@ -1921,7 +1921,7 @@ try {
     await touchMode(true);
     await open('portrait', 'ios', theme);
     await phoneProbe('目录行', theme, rowBy('LICENSE'), 'edge');
-    await phoneProbe('工具条按钮（⋯）', theme, `document.querySelector('#bar button[aria-label="更多"]')`, 'top');
+    await phoneProbe('表头按钮（⋯）', theme, `document.querySelector('#searchbar button[aria-label="更多"]')`, 'top');
     await realClick(await centerOf(rowBy('locked'), '.name'));
     await until(`document.querySelector('.row.retry') !== null`, 'iPhone：locked 读失败，出现重试行');
     await phoneProbe('说明行（重试）', theme, `document.querySelector('.row.retry')`, 'edge');
@@ -2043,11 +2043,12 @@ try {
     check(`iPhone ${theme}：菜单出现有动画（约 150 毫秒，透明度 0→1、缩放 0.96→1），终态不透明、无缩放`,
       anim.length === 1 && anim[0].duration === 150 && anim[0].opacity.join() === '0,1' && anim[0].transform.join() === 'scale(0.96),scale(1)' && final.opacity === '1' && (final.transform === 'none' || final.transform === 'matrix(1, 0, 0, 1, 0, 0)'), JSON.stringify({ anim, final }));
     const menuBox = await evaluate(`(() => { const r = document.getElementById('menu').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom, left: r.left }; })()`);
-    const near = await pixelAt({ x: menuBox.x, y: menuBox.y + 6 }), farther = await pixelAt({ x: menuBox.x, y: Math.min(780, menuBox.y + 120) });
-    check(`iPhone ${theme}：菜单有阴影（computed 不是 none），菜单下沿外 6 点比远处的底色深至少 3`, final.shadow !== 'none' && farther[0] - near[0] >= 3, JSON.stringify({ shadow: final.shadow, near, farther }));
-    numbers.push(`iPhone ${theme} 菜单阴影：${final.shadow}；下沿外 ${near} 远处 ${farther}`);
+    const under = { x: menuBox.x, y: menuBox.y + 6 }, near = await pixelAt(under);
     await shotKeep(`ios-menu-${theme}`);
     await closeMenu();
+    const bare = await pixelAt(under); // 同一个点关掉菜单再取一次：不受那一点上是行还是分隔线的影响
+    check(`iPhone ${theme}：菜单有阴影（computed 不是 none），菜单下沿外 6 点比没开菜单时深至少 3`, final.shadow !== 'none' && bare[0] - near[0] >= 3, JSON.stringify({ shadow: final.shadow, near, bare }));
+    numbers.push(`iPhone ${theme} 菜单阴影：${final.shadow}；下沿外 ${near} 没开菜单时 ${bare}`);
     await open('mac', 'mac', theme);
     await openMore('mac');
     check(`Mac ${theme}：菜单有阴影，没有出现动画（立刻出现）`, await evaluate(`getComputedStyle(document.getElementById('menu')).boxShadow !== 'none' && document.getAnimations().length === 0`));
@@ -2258,7 +2259,7 @@ try {
   await writeFile(join(bulkRoot, 'small', 'deeper', 'deepest', 'needle-final.txt'), 'x');
   await fetch(`${serverUrl}ctl?action=session:B`);
   await open('mac', 'mac', 'light', { ready: '.row.entry' });
-  await until(`document.querySelector('#tree .section')?.textContent === 'bulk-project'`, '会话 B 的根目录');
+  await until(`[...document.querySelectorAll('#tree .row .name')].some(x => x.textContent === 'bulk')`, '会话 B 的根目录');
   const started = Date.now();
   await typeQuery('item-19999', 'item-19999');
   const elapsed = Date.now() - started;
@@ -2515,102 +2516,33 @@ try {
     gated.registered === FIND_BATCH_SIZE && gated.held === 1 && gated.done === 0 && cancelled === 0 && after.size === 0 && after.done === 0 && after.hidden, JSON.stringify({ gated, cancelled, released, after }));
   }
 
-  // ---- 0.8.1 worktree 的根目录名（会话 W：worktree 会话，目录名 UUID，Coda 里的项目名 coda_plugins_resource_manager）----
-  // 写法「项目名 worktree-编号」，两段两个元素（.rn-name 粗体、.rn-tag 常规字重三级灰小一号），四步省略（设计第 19.6 节）：
-  // 1 完整写法不超过可用宽度的 90%；2 后缀缩成 wt-编号，整行放得下；3 项目名从中间省略；4 整段尾部省略。
-  // 真实的 queryRoot 从 checkout.projectId 和 agents 的项目列表（server.mjs 的替身）取项目名，页面收到的 root 消息带 project。四档宽度不凭感觉定：先在宽的视口里用页面里的隐藏元素（各带项目名、后缀自己的字体，布局引擎的量法，不是实现里用的 canvas）
-  // 量出完整、短写法、项目名只剩 2 个字的宽度，再按量到的算视口：每档取在对应步骤的区间正中，窄档窄到项目名只剩 2 个字也放不下。判断落在第几步看标题的文字，不看宽度。
+  // ---- 窄侧栏：页内预览头部收起「拷贝路径」给文件名让地方。用 Markdown 文件：带「预览 / 源码」切换，头部最挤 ----
+  await open('mac', 'mac', 'light');
+  await evaluate(`window.__open([...document.querySelectorAll('.row.dir')].find(r => r.textContent.includes('docs')))`);
+  await until(`[...document.querySelectorAll('.row.file')].some(r => r.textContent.includes('README.md'))`, 'docs 展开');
+  await evaluate(`window.__open([...document.querySelectorAll('.row.file')].find(r => r.textContent.includes('README.md')))`);
+  await until(`document.querySelector('#preview .md')`, 'Markdown 预览出现');
+  const headShown = `(() => { const head = document.querySelector('#preview .phead');
+    return { buttons: [...head.querySelectorAll('button.icon:not([aria-label="返回"])')].filter(x => x.getClientRects().length > 0).map(x => x.getAttribute('aria-label')),
+      name: head.querySelector('.pname').getBoundingClientRect().width, modes: head.querySelector('.pmode').getClientRects().length > 0 }; })()`;
+  for (const [size, buttons] of [['mac', ['刷新', '窗口']], ['mac320', ['刷新', '窗口']], ['mac360', ['拷贝路径', '刷新', '窗口']], ['mac380', ['拷贝路径', '刷新', '窗口']]]) {
+    await setViewport(size, 'mac');
+    const at = await evaluate(headShown);
+    check(`Mac ${SIZES[size][0]} 点：Markdown 预览头部是 ${buttons.join('、')}，文件名宽 ${at.name} 点`, at.modes && at.name > 0 && JSON.stringify(at.buttons) === JSON.stringify(buttons), JSON.stringify(at));
+  }
+  await openFile('mac', 'light', 'session=A&path=notes.txt', 'mac');
+  check('Mac 280 点的独立窗口（file.html）：头部照样有「拷贝路径」', await evaluate(`document.querySelector('.phead button[aria-label="拷贝路径"]').getClientRects().length > 0`));
+
+  // ---- worktree 的根目录名（会话 W：目录名 UUID，Coda 里的项目名取长的）：写在 iPhone 系统返回的路径里 ----
+  // 真实的 queryRoot 从 checkout.projectId 和 agents 的项目列表（server.mjs 的替身）取项目名，页面收到的 root 消息带 project。
   {
     await fetch(`${serverUrl}ctl?action=session:W`);
-    const tag = WT_UUID.slice(0, 4), P = WT_PROJECT, full = `${P} worktree-${tag}`, short = `${P} wt-${tag}`, realWt = await realpath(wtDir);
-    const stepFn = `(text => text === ${JSON.stringify(full)} ? 1 : text === ${JSON.stringify(short)} ? 2 : text.endsWith('…') ? 4 : text.endsWith(${JSON.stringify(` wt-${tag}`)}) && text.includes('…') && text.startsWith(${JSON.stringify(P[0])}) ? 3 : 0)`;
-    const stepOf = text => (text === full ? 1 : text === short ? 2 : text.endsWith('…') ? 4 : text.endsWith(` wt-${tag}`) && text.includes('…') && text.startsWith(P[0]) ? 3 : 0);
-    // 页面里量文字的宽度：隐藏的 span 带上那个元素的字体（项目名的粗体、后缀的小字号常规字重各量各的）。
-    const textWidth = (selector, text) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}), style = getComputedStyle(el), span = document.createElement('span');
-      Object.assign(span.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'nowrap', font: style.font }); span.textContent = ${JSON.stringify(text)}; document.body.append(span); const w = span.getBoundingClientRect().width; span.remove(); return w; })()`);
-    const pad = selector => evaluate(`(() => { const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight); })()`);
-    const shown = selector => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? { text: el.textContent, title: el.title, overflow: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth, client: el.clientWidth, parts: [...el.children].map(c => c.className) } : null; })()`);
-    const waitStep = (selector, step, what) => until(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el !== null && ${stepFn}(el.textContent) === ${step}; })()`, what);
-    // 视口宽：现在是 baseW 宽时标题的 clientWidth 是 client，要让它变成 target。
-    const widthFor = async (selector, baseW, target) => Math.round(baseW - ((await shown(selector)).client - target));
-    // 两段的计算样式：字号、字重、颜色（三级灰要和 --coda-tertiary 解出来的颜色一致）。
-    const styles = selector => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}), name = el.querySelector('.rn-name'), tag = el.querySelector('.rn-tag'); if (!name || !tag) return null;
-      const probe = document.createElement('i'); probe.style.color = 'var(--coda-tertiary)'; document.body.append(probe); const tertiary = getComputedStyle(probe).color; probe.remove();
-      const n = getComputedStyle(name), t = getComputedStyle(tag), root = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      return { nameSize: parseFloat(n.fontSize), tagSize: parseFloat(t.fontSize), nameWeight: Number(n.fontWeight), tagWeight: Number(t.fontWeight), tagColor: t.color, tertiary, nameColor: n.color, root }; })()`);
-
-    for (const [platform, container, baseSize, label] of [['mac', '#tree .section', 'window', 'Mac 侧栏'], ['ios', '.bar-title', 'portrait', 'iPhone 工具条']]) {
-      await open(baseSize, platform, 'light');
-      const nameSel = `${container} .rn-name`, tagSel = `${container} .rn-tag`, padding = await pad(container);
-      const wName = await textWidth(nameSel, P), wMin = await textWidth(nameSel, `${P[0]}…${P.at(-1)}`);
-      const wTagLong = await textWidth(tagSel, ` worktree-${tag}`), wTagShort = await textWidth(tagSel, ` wt-${tag}`);
-      const wFull = wName + wTagLong, wShort = wName + wTagShort, wMinimal = wMin + wTagShort;
-      // 可用宽度 = clientWidth - padding - 2（量字的误差）；各档的可用宽度取在区间正中。
-      const avail = { wide: wFull / 0.9 + 12, medium: (wShort + wFull / 0.9) / 2, small: (wMinimal + wShort) / 2, narrow: wMinimal - 30 };
-      const baseW = SIZES[baseSize][0], widths = {};
-      for (const [name, a] of Object.entries(avail)) { widths[name] = await widthFor(container, baseW, a + padding + 2); SIZES[`wt-${platform}-${name}`] = [widths[name], SIZES[baseSize][1], SIZES[baseSize][2]]; }
-      console.log(`${label}：完整 ${wFull.toFixed(1)}（90% 线 ${(wFull / 0.9).toFixed(1)}）、短写法 ${wShort.toFixed(1)}、项目名只剩 2 个字 ${wMinimal.toFixed(1)} 点；视口宽 宽 ${widths.wide} / 中 ${widths.medium} / 小 ${widths.small} / 窄 ${widths.narrow}`);
-      check(`${label}：四档视口宽依次变窄，窄档不小于 60；步骤之间的区间都有宽度（短写法 < 90% 线）`, widths.wide > widths.medium && widths.medium > widths.small && widths.small > widths.narrow && widths.narrow >= 60 && wShort < wFull / 0.9, JSON.stringify({ widths, wFull, wShort, wMinimal }));
-
-      // 同一个页面不重载：宽 → 中 → 小 → 窄 → 宽，每次变视口都重新算（拖窄侧栏、转屏）。
-      await open(`wt-${platform}-wide`, platform, 'light');
-      let now = await shown(container);
-      check(`${label} 宽：完整写法「${full}」（第 1 步），两个元素（项目名、后缀），标题不横向溢出，页面不出横向滚动条`, stepOf(now.text) === 1 && now.parts.join() === 'rn-name,rn-tag' && now.overflow <= 0 && now.page <= 0, JSON.stringify(now));
-      if (platform === 'mac') check(`${label}：标题悬停是完整路径`, now.title === realWt, JSON.stringify(now));
-      // 字体层级：后缀常规字重、三级灰、比项目名小；项目名粗体、不是三级灰。
-      const st = await styles(container);
-      check(`${label}：后缀是常规字重（400）、三级灰（${st?.tertiary}）、字号 ${st?.tagSize} 比项目名 ${st?.nameSize} 小；项目名是粗体（${st?.nameWeight}）且不是三级灰`,
-        st && st.tagWeight === 400 && st.tagColor === st.tertiary && st.tagSize < st.nameSize && st.nameWeight >= 600 && st.nameColor !== st.tertiary, JSON.stringify(st));
-      // 字号用相对单位跟着 --coda-font-size：Mac 项目名约 .92em（比 0.8.1 之前的 .85em 大），后缀约 .85em（原来标题的字号）；iPhone 项目名不变（1em），后缀约 .88em。
-      if (platform === 'mac') check(`Mac 标题：项目名字号 ${st.nameSize} 约 .92 × ${st.root}，比 0.8.1 之前的 .85 × ${st.root} = ${(0.85 * st.root).toFixed(2)} 大；后缀 ${st.tagSize.toFixed(2)} 约等于原来的字号`,
-        Math.abs(st.nameSize - 0.92 * st.root) < 0.3 && st.nameSize > 0.85 * st.root + 0.5 && Math.abs(st.tagSize - 0.85 * st.root) < 0.3, JSON.stringify(st));
-      else check(`iPhone 标题：项目名字号不变（${st.nameSize} = 正文 ${st.root}），后缀小一号（${st.tagSize.toFixed(2)} ≈ .88 × ${st.root}）`, Math.abs(st.nameSize - st.root) < 0.3 && Math.abs(st.tagSize - 0.88 * st.root) < 0.3, JSON.stringify(st));
-      if (platform === 'mac') await shoot('rm-0.8.1b-mac-light-wide');
-      for (const [name, step] of [['medium', 2], ['small', 3], ['narrow', 4], ['wide', 1]]) {
-        await setViewport(`wt-${platform}-${name}`, platform);
-        await waitStep(container, step, `${label}：同一个页面里视口变成「${name}」后标题落到第 ${step} 步`);
-        now = await shown(container);
-        const extra = { 2: '，后缀缩成 wt-编号', 3: '，wt-编号完整、项目名留了首尾', 4: '，整段尾部省略' }[step] ?? '';
-        check(`${label} ${name}：落在第 ${step} 步（${now.text}），标题不横向溢出，页面不出横向滚动条${extra}`, stepOf(now.text) === step && now.overflow <= 0 && now.page <= 0, JSON.stringify(now));
-        if (step > 1 && step < 4) { // 省略以后两段的样式不变
-          const again = await styles(container);
-          check(`${label} ${name}：省略后后缀仍是常规字重、三级灰、比项目名小`, again && again.tagWeight === 400 && again.tagColor === again.tertiary && again.tagSize < again.nameSize, JSON.stringify(again));
-        }
-        if (platform === 'mac' && step === 3) await shoot('rm-0.8.1b-mac-light-narrow');
-      }
-    }
-    // Mac 浅色之外的截图：Mac 深色宽（第 1 步）、iPhone 深色竖屏。
-    await open('wt-mac-wide', 'mac', 'dark');
-    await waitStep('#tree .section', 1, 'Mac 深色 宽');
-    await shoot('rm-0.8.1b-mac-dark-wide');
-    await open('portrait', 'ios', 'dark'); // 真实的 iPhone 竖屏宽度（420 点）
-    await waitStep('.bar-title', 2, 'iPhone 深色 竖屏：这么长的项目名在 420 点里是第 2 步');
-    await shoot('rm-0.8.1b-ios-dark');
-
-    // 普通文件夹名（会话 A，不是 worktree）：Mac 标题同样大一号（.92em），是纯文本，没有两段；iPhone 工具条标题字号不变。
-    await fetch(`${serverUrl}ctl?action=session:A`);
-    await open('window', 'mac', 'light');
-    const plainMac = await evaluate(`(() => { const el = document.querySelector('#tree .section'), s = getComputedStyle(el), root = parseFloat(getComputedStyle(document.documentElement).fontSize); return { text: el.textContent, parts: el.children.length, size: parseFloat(s.fontSize), root, weight: Number(s.fontWeight) }; })()`);
-    check(`Mac 普通文件夹名标题：纯文本「${plainMac.text}」（没有两段），字号 ${plainMac.size} 约 .92 × ${plainMac.root}（同样大一号），粗体`, plainMac.text === 'demo-project' && plainMac.parts === 0 && Math.abs(plainMac.size - 0.92 * plainMac.root) < 0.3 && plainMac.weight >= 600, JSON.stringify(plainMac));
-    await fetch(`${serverUrl}ctl?action=session:W`);
-
-    // Mac 图标视图头部：项目名不变、后缀小一号；窄档落在第 4 步，宽档完整；头部标题不溢出、悬停是完整路径。
-    const headSel = '#grid .gname-head';
-    await openGrid('window', 'mac', 'light');
-    const headBase = SIZES.window[0], hName = await textWidth(`${headSel} .rn-name`, P), hMin = await textWidth(`${headSel} .rn-name`, `${P[0]}…${P.at(-1)}`);
-    const hLong = await textWidth(`${headSel} .rn-tag`, ` worktree-${tag}`), hShort = await textWidth(`${headSel} .rn-tag`, ` wt-${tag}`);
-    SIZES['wt-grid-wide'] = [await widthFor(headSel, headBase, (hName + hLong) / 0.9 + 12), SIZES.window[1], SIZES.window[2]];
-    SIZES['wt-grid-narrow'] = [await widthFor(headSel, headBase, hMin + hShort - 30 + 2), SIZES.window[1], SIZES.window[2]];
-    for (const [name, step] of [['wide', 1], ['narrow', 4]]) {
-      await openGrid(`wt-grid-${name}`, 'mac', 'light');
-      await waitStep(headSel, step, `图标视图头部 ${name}`);
-      const head = await shown(headSel), gs = await styles(headSel);
-      check(`Mac 图标视图头部 ${name}：落在第 ${step} 步（${head.text}），不溢出，悬停是完整路径`, head.overflow <= 0 && head.title === realWt, JSON.stringify(head));
-      if (step === 1) check(`Mac 图标视图头部：项目名字号不变（${gs.nameSize} = 正文 ${gs.root}），后缀小一号、常规字重、三级灰`, Math.abs(gs.nameSize - gs.root) < 0.3 && gs.tagSize < gs.nameSize && gs.tagWeight === 400 && gs.tagColor === gs.tertiary, JSON.stringify(gs));
-    }
-    // iPhone 图标视图：工具条标题是同一套写法；系统返回的完整写法由 test/root-title.test.mjs 断言（harness 里 coda.back 只记录标题数组）。
-    await openGrid('wt-ios-wide', 'ios', 'light');
-    check('iPhone 图标视图根目录：工具条标题完整写法', (await evaluate(`document.querySelector('.bar-title')?.textContent`)) === full);
+    const full = `${WT_PROJECT} worktree-${WT_UUID.slice(0, 4)}`;
+    await openGrid('portrait', 'ios', 'light');
+    await clickCell('docs');
+    await until(`window.__backs?.length > 0`, '进入 docs，声明了返回路径');
+    const backs = await evaluate(`window.__backs`);
+    check(`iPhone：系统返回的路径是完整的「${full}」`, JSON.stringify(backs.at(-1)) === JSON.stringify([full]), JSON.stringify(backs));
     await fetch(`${serverUrl}ctl?action=session:A`);
   }
 

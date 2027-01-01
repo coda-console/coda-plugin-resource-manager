@@ -6,6 +6,7 @@ import { browseAction, previewAction } from '../view/keys.mjs';
 import { stepRows } from '../view/tree.mjs';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
+import { openMore } from './support/more.mjs';
 import { cmd, drain, press, rowNamed, savedOf, selectedCells, selectedRows, startMac, clickOn } from './support/finder.mjs';
 
 const ev = (key, extra = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...extra });
@@ -254,7 +255,7 @@ test('预览里 ⌘↑：其他键不拦；菜单开着不返回也不拦；属�
   const { page, host } = await previewing(t);
   assert.equal(press(page.preview, 'ArrowUp').prevented, false);
   assert.equal(press(page.preview, 'ArrowDown', cmd).prevented, false);
-  host.events.toolbar({ id: 'more' });
+  openMore(page);
   assert.ok(visible(page.menu));
   const withMenu = press(page.preview, 'ArrowUp', cmd);
   assert.equal(withMenu.prevented, false);

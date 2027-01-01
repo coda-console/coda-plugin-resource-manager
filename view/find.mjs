@@ -208,8 +208,8 @@ const highlightsSupported = () => typeof globalThis.CSS !== 'undefined' && !!glo
 const mark = (name, options) => { try { globalThis.performance?.measure?.(name, options); } catch { /* 没有也不影响 */ } };
 
 // body：正文滚动容器（.pbody）；gutterWidth()：行号列（sticky）的宽度，横向滚动要扣掉；
-// makeRange()：造 Range，测试可换。返回查找条（el）和控制它的方法。
-export function createFind({ body, gutterWidth = () => 0, makeRange = () => document.createRange(), version = () => 0 }) {
+// makeRange()：造 Range，测试可换；onToggle()：查找条开、关时各叫一次。返回查找条（el）和控制它的方法。
+export function createFind({ body, gutterWidth = () => 0, makeRange = () => document.createRange(), version = () => 0, onToggle = () => {} }) {
   const input = h('input', { type: 'search', class: 'finput', placeholder: '查找', enterkeyhint: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': '在文件里查找' });
   const count = h('span', { class: 'fcount caption secondary', 'aria-live': 'polite' });
   const prev = h('button', { class: 'icon fprev', 'aria-label': '上一个', title: '上一个（⇧⌘G）' }, icon('chevron', 18));
@@ -353,6 +353,7 @@ export function createFind({ body, gutterWidth = () => 0, makeRange = () => docu
       body.classList.add('finding'); // 高亮的样式规则只在查找开着时生效（style.css）
       input.focus();
       if (was) input.select?.();
+      onToggle();
     },
     // 关：立刻取消防抖和计算，删掉注册的 Highlight，关查找条；搜索词一并清掉。
     close() {
@@ -365,6 +366,7 @@ export function createFind({ body, gutterWidth = () => 0, makeRange = () => docu
       list = []; more = false; current = -1;
       el.hidden = true;
       paint();
+      onToggle();
     },
     // 换了一版正文（show）：词和查找条留着，重新找。rich 为真时 textEl 是富文本的根（text 不用）。
     // keepPosition（后台刷新）：当前这处取离旧起点最近的，不滚动；为假（预览和源码之间切换）：取第 1 处并滚过去。

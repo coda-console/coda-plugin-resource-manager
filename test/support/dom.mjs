@@ -26,7 +26,7 @@ export class Element extends Emitter {
   parent = null;
   children = [];
   attributes = new Map();
-  style = {};
+  style = { setProperty(name, value) { this[name] = value; } };
   dataset = {};
   scrollTop = 0;
   scrollLeft = 0;

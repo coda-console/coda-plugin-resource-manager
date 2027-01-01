@@ -1,7 +1,7 @@
 // 树页的脚本化假模块：目录内容由 listing 给（键是目录路径，名字以 / 结尾的是目录），
 // 条目也可以直接写成 { name, kind, link }；list 可以按路径让它失败（host.failing）；记下 coda.open（Mac 的「窗口」）、coda.copy 的调用。
 // host.reads() 是发出的 read 请求；host.back(steps) 触发原生返回的事件（要 back: true）；previewName(page) 是预览头部的文件名。
-// back：true 时 coda 有 back（原生返回），声明过的路径记在 calls.back；客户端的事件（back、toolbar……）记在 host.events，测试自己触发。
+// back：true 时 coda 有 back（原生返回），声明过的路径记在 calls.back；客户端的事件（back……）记在 host.events，测试自己触发。
 // host.requests(type) 等微任务把消息投出去，再取发出的这种请求；host.answer(请求, 回答内容) 按请求的类型回答，回答内容可以是 { error }。
 import { ReplyOf } from '../../view/protocol.mjs';
 import { loadApp } from './dom.mjs';
@@ -70,4 +70,3 @@ export async function openTree(t, { platform = 'ios', listing = { '': ['a.txt', 
 export const rowsOf = page => page.tree.find(node => node.classList.contains('row'));
 export const rowNamed = (page, text) => rowsOf(page).find(node => node.textContent.includes(text));
 export const previewName = page => page.preview.find(node => node.classList.contains('pname'))[0]?.textContent ?? null;
-export const sectionOf = page => page.tree.find(node => node.classList.contains('section'))[0];

@@ -6,6 +6,7 @@ import { formatFullDate } from '../view/format.mjs';
 import { iconFor } from '../view/icons.mjs';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
+import { openMore, rowBack } from './support/more.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const listing = { '': ['src/', 'a.txt', { name: 'out', kind: 'link' }, { name: 'sock', kind: 'other' }, { name: 'lnk', kind: 'dir', link: true }] };
@@ -167,7 +168,7 @@ test('iPhone 横屏：工具条的「返回」在属性页里关属性页，不�
   assert.ok(visible(page.tree));
   assert.equal(host.calls.close, undefined, '没有关视图');
   assert.deepEqual(host.calls.back, [['资源管理器'], []]);
-  exit().dispatch('click');
+  rowBack(page).dispatch('click'); // 回到目录树：返回在搜索框那一行
   assert.equal(host.calls.close, 1, '在根层才关视图');
 });
 
@@ -510,64 +511,41 @@ test('属性页开着时 Mac 的目录树 inert，隐藏面板（预览、说明
   assert.equal(ctx.page.info.inert, false);
 });
 
-// ---- 工具条：属性页上没有 ⋯ ----
+// ---- 属性页盖住搜索框那一行：没有「⋯」；顶上单独一条只有 iPhone 的「返回」 ----
 
-const MAC_MORE = { id: 'more', label: '更多', icon: 'ellipsis', kind: 'button' };
-const barLabels = page => buttons(page.bar).map(node => node.getAttribute('aria-label') ?? node.textContent);
-const barParts = page => page.bar.children.map(node => (node.classList.contains('bar-title') ? 'title' : node.classList.contains('exit') ? 'exit' : node.getAttribute('aria-label')));
+const barParts = page => page.bar.children.map(node => node.textContent);
 
-test('Mac（原生工具栏）：进入属性页工具栏撤空，退出恢复「更多」；撤空期间迟到的 more 事件不弹菜单', async t => {
-  const given = [];
-  const ctx = await start(t, { coda: { toolbar: items => given.push(items) } });
-  const { page, host } = ctx;
-  assert.deepEqual(given.at(-1), [MAC_MORE]);
+test('Mac：属性页盖住那一行（浏览区 inert），没有页内工具条；退出后「⋯」照常弹菜单', async t => {
+  const ctx = await start(t);
+  const { page } = ctx;
   await openInfo(ctx, 'a.txt');
-  assert.deepEqual(given.at(-1), [], '属性页上没有「更多」');
-  host.events.toolbar({ id: 'more' });
-  await flush();
-  assert.equal(page.menu.hidden, true, '原生按钮已撤掉，迟到的事件不弹菜单');
+  assert.equal(page.browse.inert, true, '「⋯」在浏览区里，点不到');
+  assert.equal(page.bar.hidden, true);
   await closeByHead(ctx);
-  await flush();
-  assert.deepEqual(given.at(-1), [MAC_MORE], '退出属性页恢复');
-  host.events.toolbar({ id: 'more' });
-  await flush();
-  assert.equal(page.menu.hidden, false, '恢复后「更多」照常弹菜单');
+  assert.equal(page.browse.inert, false);
+  openMore(page);
+  assert.equal(page.menu.hidden, false, '照常弹菜单');
 });
 
-test('iPhone：属性页上页内工具条只留返回（横屏才显示），没有根目录名和 ⋯，并标成只有返回；退出恢复', async t => {
+test('iPhone：属性页上顶上单独一条只有返回（横屏才显示），退出后看目录时整条不显示', async t => {
   const ctx = await start(t, { platform: 'ios' });
   const { page, host } = ctx;
-  assert.deepEqual(barParts(page), ['exit', 'title', '更多']);
+  assert.equal(page.bar.hidden, true, '看目录时不显示');
   await openInfo(ctx, 'a.txt');
-  assert.deepEqual(barParts(page), ['exit'], '只留返回，没有根目录名');
+  assert.deepEqual(barParts(page), ['返回']);
   assert.equal(page.bar.hidden, false, '横屏要用它');
   assert.ok(page.bar.classList.contains('exit-only'), '竖屏整条由 CSS 隐藏');
   host.events.back({ steps: 1 });
   await flush();
-  assert.deepEqual(barParts(page), ['exit', 'title', '更多'], '退出恢复');
-  assert.equal(page.bar.classList.contains('exit-only'), false, '不再是只有返回的工具条');
+  assert.equal(page.bar.hidden, true);
 });
 
-test('iPhone 横屏的返回关属性页后，工具条也恢复', async t => {
+test('iPhone 横屏的返回关属性页后，顶上那一条收起', async t => {
   const ctx = await start(t, { platform: 'ios' });
   const { page } = ctx;
   await openInfo(ctx, 'a.txt');
   buttons(page.bar).find(node => node.classList.contains('exit')).dispatch('click');
   await flush();
-  assert.deepEqual(barParts(page), ['exit', 'title', '更多']);
-  assert.equal(page.bar.classList.contains('exit-only'), false);
-});
-
-test('没有原生工具栏的 Mac（harness）：属性页上整条页内工具条不显示，退出恢复刷新和显示隐藏文件', async t => {
-  const ctx = await start(t, { back: false });
-  const { page } = ctx;
-  assert.deepEqual(barLabels(page), ['刷新', '显示隐藏文件']);
-  assert.equal(page.bar.hidden, false);
-  await openInfo(ctx, 'a.txt');
-  assert.equal(page.bar.hidden, true, '没有项就整条藏起来，不留一条空线');
-  assert.deepEqual(barLabels(page), []);
-  buttons(page.info).find(node => node.getAttribute('aria-label') === '返回').dispatch('click');
-  await flush();
-  assert.equal(page.bar.hidden, false);
-  assert.deepEqual(barLabels(page), ['刷新', '显示隐藏文件']);
+  assert.equal(page.bar.hidden, true);
+  assert.ok(visible(page.tree));
 });

@@ -5,7 +5,6 @@ import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { clickOn, cmd, press } from './support/finder.mjs';
 import { box, found, hit, hitNamed, hitNames, searchShown, search, selectedHits, startPhone, startSearch, type } from './support/searchhost.mjs';
-import { pick } from './support/more.mjs';
 import { rowNamed } from './support/treehost.mjs';
 
 const hitsEl = page => page.search.find(node => node.classList.contains('shits'))[0];
@@ -60,9 +59,10 @@ test('结果列表：⌘F 聚焦搜索框并选中；Esc 焦点回搜索框；�
     assert.equal(result.prevented, true, `${key} 被结果列表吃掉`);
   }
   assert.deepEqual(selectedHits(ctx.page), ['dir/x.txt']);
-  const cwd = ctx.page.grid.find(n => n.classList.contains('ghead'))[0]?.textContent ?? '';
+  const cells = () => ctx.page.grid.find(n => n.classList.contains('gi')).map(n => n.textContent);
+  const before = cells();
   press(hits, 'ArrowUp', cmd);
-  assert.equal(ctx.page.grid.find(n => n.classList.contains('ghead'))[0]?.textContent ?? '', cwd, '没有退出图标视图的目录');
+  assert.deepEqual(cells(), before, '没有退出图标视图的目录');
   assert.equal(press(hits, 'f', cmd).prevented, true);
   assert.equal(active(), box(ctx.page));
   assert.equal(box(ctx.page).selected, true);
@@ -313,17 +313,6 @@ test('按下反馈：先在目录树按下 a.txt，再搜到同一路径的结�
   assert.equal(treeRow.classList.contains('pressed'), true);
   await search(ctx, 'a', [hit('a.txt')]);
   assert.equal(hitNamed(ctx.page, 'a.txt').classList.contains('pressed'), false);
-});
-
-test('iPhone 顶部标题：搜索时盖住了图标视图的目录，标题是根目录名；清空后回到当前目录名', async t => {
-  const ctx = await startPhone(t, { state: iconsRecord });
-  const title = () => ctx.page.bar.find(node => node.classList.contains('bar-title'))[0].textContent;
-  assert.equal(title(), 'dir');
-  await search(ctx, 'x', results);
-  assert.equal(title(), 'A');
-  type(ctx.page, '');
-  await flush();
-  assert.equal(title(), 'dir');
 });
 
 test('搜索框 ↓：明确选中第一条，有旧选中时也一样（↓ 进结果 → 往下一条 → Esc 回搜索框 → 再按 ↓，选中的仍是第一条）', async t => {

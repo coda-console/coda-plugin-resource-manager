@@ -4,13 +4,14 @@ import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
 import { cellNamed, startGrid, startMac } from './support/finder.mjs';
+import { moreButton } from './support/more.mjs';
 import { openTree, rowNamed, rowsOf } from './support/treehost.mjs';
 
 const listing = { '': ['dir/', 'a.txt', 'b.txt', { name: 'to', kind: 'link' }], dir: ['x.txt'] };
 const touch = (extra = {}) => ({ pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: 50, clientY: 60, ...extra });
 const mouse = (extra = {}) => ({ pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: 50, clientY: 60, ...extra });
 const pressed = page => [...page.tree.find(node => node.classList.contains('pressed')), ...page.grid.find(node => node.classList.contains('pressed')),
-  ...page.bar.find(node => node.classList.contains('pressed')), ...page.menu.find(node => node.classList.contains('pressed'))];
+  ...page.bar.find(node => node.classList.contains('pressed')), ...page.searchbar.find(node => node.classList.contains('pressed')), ...page.menu.find(node => node.classList.contains('pressed'))];
 const names = page => pressed(page).map(node => node.dataset.path ?? node.getAttribute('aria-label') ?? node.textContent);
 
 async function start(t, options = {}) {
@@ -151,8 +152,8 @@ test('禁用的按钮没有按下反馈，别的按钮有；.dead 的条目有',
   dead.dispatch('pointerdown', mouse());
   assert.deepEqual(names(page), ['to'], '.dead 的条目能选中、能右键，也有反馈');
   dead.dispatch('pointerup', mouse());
-  const button = page.bar.find(node => node.tagName === 'BUTTON')[0] ?? page.preview.find(node => node.tagName === 'BUTTON')[0];
-  assert.ok(button, '页内工具条有按钮');
+  const button = moreButton(page);
+  assert.ok(button, '搜索框那一行有按钮');
   button.setAttribute('disabled', '');
   button.dispatch('pointerdown', mouse());
   assert.equal(button.classList.contains('pressed'), false, '禁用');
@@ -161,9 +162,9 @@ test('禁用的按钮没有按下反馈，别的按钮有；.dead 的条目有',
   assert.ok(button.classList.contains('pressed'));
 });
 
-test('工具条和菜单项的按钮也有按下反馈', async t => {
+test('那一行的按钮和菜单项也有按下反馈', async t => {
   const { page } = await start(t);
-  const more = page.bar.find(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '更多')[0];
+  const more = moreButton(page);
   assert.ok(more);
   more.dispatch('pointerdown', touch());
   globalThis.window.emit({ type: 'blur' });
@@ -230,7 +231,7 @@ test('图标视图：格子和说明行也有 .pressed，重画后带上', async
 
 test('菜单开着：按另一个条目、按空白、按打开菜单的 ⋯，都只关菜单：没有按下反馈（iPhone）', async t => {
   const { page, tick } = await start(t);
-  const more = () => page.bar.find(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === '更多')[0];
+  const more = () => moreButton(page);
   const openMenu = () => { more().dispatch('click'); assert.ok(visible(page.menu)); };
   openMenu();
   rowNamed(page, 'b.txt').dispatch('pointerdown', touch());

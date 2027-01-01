@@ -4,7 +4,6 @@ import { dateText, infoText, sizeText, subText } from './format.mjs';
 import { mountGestures } from './gestures.mjs';
 import { icon, iconFor } from './icons.mjs';
 import { joinPath, parentOf } from './model.mjs';
-import { paintRootName } from './rootname.mjs';
 
 const OVERSCAN = 8;
 
@@ -61,7 +60,7 @@ export const TITLES = { [EntryKind.LINK]: '指向工作目录外的链接，不�
 
 // handlers: { open(path), toggle(path), more(path), retry(path), menu(event, row), select(path | null) }；select 是 Mac 单击选中，不给就是 iPhone 的轻点打开
 // 搜索结果复用这份画行和虚拟列表（设计见 docs/design/phase-3.md 第 18.3 节）：rows() 给行（缺省是目录树的 visibleRows），selected() 给选中的路径（缺省 model.selected），
-// view 是按下反馈里的画面名（'tree' 或 'search'，search 的行带 .hit），title 为假时没有根目录名的分区标题。
+// view 是按下反馈里的画面名（'tree' 或 'search'，search 的行带 .hit）。
 // 结果行多三个字段：place（所在目录，Mac 在右侧、iPhone 在第二行）、bold（名字里要加粗的 [起点, 终点)）、chevron: false（没有展开箭头的位置）。
 // menu 收到整行（路径、种类、大小、修改时间）。
 // draggable：触屏上拖行没有用处，还会抢滚动，关掉。now：当前时间，日期的相对格式用，测试可注入。
@@ -71,13 +70,12 @@ export const TITLES = { [EntryKind.LINK]: '指向工作目录外的链接，不�
 // menued()：Coda 的文件菜单开在哪个路径上（filemenu.mjs），画行时和 .sel 一样带上 .menued。handlers.menu 的第三个参数是那一行现在的矩形（长按给 iPhone 当菜单的锚点）。
 export function mountTree(el, model, handlers, {
   draggable = true, longPress = false, keyboard = false, now = Date.now, press = null, consumed = () => false, menued = () => null,
-  rows: rowsOf = () => visibleRows(model), selected = () => model.selected, view = 'tree', title: showTitle = true,
+  rows: rowsOf = () => visibleRows(model), selected = () => model.selected, view = 'tree',
 } = {}) {
-  const title = document.createElement('div'), spacer = document.createElement('div'), win = document.createElement('div');
-  title.className = 'section truncate'; spacer.className = 'spacer'; win.className = 'win';
-  title.hidden = true;
+  const spacer = document.createElement('div'), win = document.createElement('div');
+  spacer.className = 'spacer'; win.className = 'win';
   spacer.append(win);
-  el.replaceChildren(title, spacer);
+  el.replaceChildren(spacer);
   if (keyboard) el.tabIndex = 0;
   let rows = [], rowH = 24;
 
@@ -91,17 +89,7 @@ export function mountTree(el, model, handlers, {
     probe.remove();
   };
 
-  // 分区标题：根目录的名字（第 19 节：worktree 写成「项目名-wt-编号」，放不下时按宽度省略；普通目录是路径的最后一段，交给 CSS），不是 ready 时不显示。iPhone 上由 CSS 隐藏。
-  // worktree 的标题悬停显示完整路径。先写完整写法、取消隐藏，再按有了排版的宽度省略。
-  const paintTitle = () => {
-    const shown = showTitle && model.ready;
-    if (!shown) { title.textContent = ''; title.hidden = true; title.title = ''; return; }
-    title.hidden = false;
-    paintRootName(title, model.root);
-    title.title = model.root.project ? model.root.path : '';
-  };
-
-  // 标题在滚动容器里，把 spacer 推下去 offsetTop：行的位置按 spacer 内部算，滚动值（保存和恢复的）仍是容器的。
+  // spacer 上面有一截留白（offsetTop）：行的位置按 spacer 内部算，滚动值（保存和恢复的）仍是容器的。
   function paint() {
     const top = el.scrollTop - (spacer.offsetTop || 0);
     const first = Math.max(0, Math.floor(top / rowH) - OVERSCAN);
@@ -216,10 +204,10 @@ export function mountTree(el, model, handlers, {
     return true;
   };
   el.addEventListener('scroll', paint, { passive: true });
-  new ResizeObserver(() => { paintTitle(); paint(); }).observe(el); // 侧栏宽度变了，标题的省略重算
+  new ResizeObserver(paint).observe(el);
 
   return {
-    render() { rows = rowsOf(); spacer.style.height = `${rows.length * rowH}px`; paintTitle(); paint(); },
+    render() { rows = rowsOf(); spacer.style.height = `${rows.length * rowH}px`; paint(); },
     remeasure() { measure(); this.render(); },
     scroll: () => el.scrollTop,
     scrollTo(top) { el.scrollTop = top; paint(); },

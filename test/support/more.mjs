@@ -2,6 +2,10 @@
 import { visible } from './dom.mjs';
 
 const buttons = node => node.find(child => child.tagName === 'BUTTON');
+// 搜索框那一行的「返回」和「⋯」（按钮只建一次；「返回」不用时是 hidden）。
+export const rowBack = page => page.searchbar.find(node => node.getAttribute('aria-label') === '返回')[0];
+export const moreButton = page => page.searchbar.find(node => node.getAttribute('aria-label') === '更多')[0];
+export const openMore = page => moreButton(page).dispatch('click');
 // 现在看得到的按钮：根面板和（开着的）侧面板。
 export const shown = page => [...buttons(page.menu), ...(visible(page.submenu) ? buttons(page.submenu) : [])];
 const named = (page, label) => shown(page).find(node => node.textContent === label);

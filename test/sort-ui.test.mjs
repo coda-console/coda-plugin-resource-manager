@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visible } from './support/dom.mjs';
 import { flush } from './support/fake.mjs';
-import { checkedIn, pick, shown } from './support/more.mjs';
+import { checkedIn, moreButton, openMore, pick, shown } from './support/more.mjs';
 import { openTree, rowNamed } from './support/treehost.mjs';
 
 const OLD = new Date(2020, 2, 4, 10, 0).getTime(); // 往年：2020年3月
@@ -24,14 +24,13 @@ const persisted = (sort, sessions = {}) => ({ v: 1, seq: 1, hidden: false, sort,
 const record = (tree, sort) => ({ at: 1, expanded: [], selected: null, scroll: { tree, top: 0, left: 0, sort } });
 const NAME = 'name', DATE = 'date';
 
-// 排序在「更多」菜单里：Mac 是原生按钮（测试里按 { id: 'more' } 触发），iPhone 是页内工具条的 ⋯。
+// 排序在「更多」菜单里：两端都是搜索框那一行的「⋯」。
 async function start(t, { platform = 'mac', state, coda = {}, session = ['s1', '/work/demo'], settle = true } = {}) {
   const events = {};
-  const ctx = await openTree(t, { platform, listing, state, coda: { toolbar: () => {}, on: (name, fn) => { events[name] = fn; }, ...coda } });
+  const ctx = await openTree(t, { platform, listing, state, coda: { on: (name, fn) => { events[name] = fn; }, ...coda } });
   ctx.host.session(...session);
   if (settle) await flush();
-  const moreButton = () => ctx.page.bar.find(node => node.getAttribute('aria-label') === '更多')[0];
-  return { ...ctx, events, more: () => (platform === 'ios' ? moreButton().dispatch('click') : events.toolbar({ id: 'more' })) };
+  return { ...ctx, events, more: () => openMore(ctx.page) };
 }
 const part = (node, cls) => node.find(child => child.classList.contains(cls))[0];
 const items = page => page.menu.find(node => node.tagName === 'BUTTON');
@@ -55,7 +54,7 @@ for (const platform of ['mac', 'ios']) {
     const { page } = ctx;
     ctx.more();
     assert.ok(visible(page.menu));
-    assert.deepEqual(page.menu.children.map(node => node.tagName), ['BUTTON', 'BUTTON', 'BUTTON'], '根层只有三项，排序不平铺');
+    assert.deepEqual(page.menu.children.map(node => node.tagName), ['BUTTON', 'BUTTON', 'BUTTON'], '只有三项，排序不平铺');
     assert.deepEqual(items(page).map(node => node.textContent), ['刷新', '显示隐藏文件', '显示']);
     assert.deepEqual(items(page).map(node => node.getAttribute('role')), ['menuitem', 'menuitemcheckbox', 'menuitem']);
     assert.deepEqual(items(page).map(node => node.getAttribute('aria-haspopup')), [null, null, 'menu']);
@@ -73,16 +72,14 @@ for (const platform of ['mac', 'ios']) {
     assert.deepEqual(leaves.map(node => node.getAttribute('aria-checked')), ['true', 'false', 'true', 'false', 'false', 'false']);
     assert.deepEqual(leaves.map(node => node.find(n => n.tagName === 'SVG').length), [1, 0, 1, 0, 0, 0], '当前的视图（列表）和排序（名称）有对勾');
     assert.deepEqual(leaves.map(node => node.children.length), Array(6).fill(2), '每一项都留对勾的位置，文字才对齐');
-    assert.equal(part(page.menu, 'menu-path'), undefined, '这个菜单没有路径标题');
   });
 
   test(`${side}：没有独立的排序按钮`, async t => {
     const { page } = await start(t, { platform });
     const isSort = node => node.tagName === 'BUTTON' && (node.getAttribute('aria-label') ?? node.textContent).includes('排序');
-    assert.equal(page.tree.find(node => node.tagName === 'BUTTON').length, 0, '标题行和目录树里没有按钮');
-    assert.deepEqual([...page.bar.find(isSort), ...page.tree.find(isSort)], []);
-    if (platform === 'ios') assert.deepEqual(page.bar.children.map(node => node.getAttribute('aria-label') ?? node.className.split(' ')[0]), ['exit', 'bar-title', '更多']);
-    assert.equal(part(page.tree, 'section').textContent, 'demo', 'Mac 的标题行只留根目录名');
+    assert.equal(page.tree.find(node => node.tagName === 'BUTTON').length, 0, '目录树里没有按钮');
+    assert.deepEqual([...page.bar.find(isSort), ...page.searchbar.find(isSort), ...page.tree.find(isSort)], []);
+    assert.deepEqual(page.searchbar.find(node => node.tagName === 'BUTTON').map(node => node.getAttribute('aria-label')), ['返回', '清除', '更多'], '那一行上没有别的按钮');
   });
 
   test(`${side}：选当前项什么都不做，不重取、不滚动、不关掉别的状态；选别的项重取一次并回到顶部`, async t => {
@@ -226,17 +223,9 @@ test('长按菜单（iPhone）：同样的信息行', async t => {
   assert.notEqual(part(page.menu, 'menu-info'), part(page.menu, 'menu-path'));
 });
 
-test('Mac 的工具栏不改：换排序不重新声明，仍只有「更多」', async t => {
-  const declared = [];
-  const ctx = await start(t, { coda: { toolbar: items => declared.push(items) } });
-  assert.deepEqual(declared, [[{ id: 'more', label: '更多', icon: 'ellipsis', kind: 'button' }]]);
-  await choose(ctx, '日期');
-  assert.equal(declared.length, 1);
-});
-
 test('iPhone 的 ⋯：再次激活只关闭；开着时 aria-expanded 为真', async t => {
   const ctx = await start(t, { platform: 'ios' });
-  const more = ctx.page.bar.find(node => node.getAttribute('aria-label') === '更多')[0];
+  const more = moreButton(ctx.page);
   ctx.more();
   assert.equal(more.getAttribute('aria-expanded'), 'true');
   ctx.more();

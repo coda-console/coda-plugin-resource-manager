@@ -55,7 +55,7 @@ p { margin: 0; }
 [hidden] { display: none !important; }
 
 /* 面板（目录树、图标、预览、说明、属性页）叠在同一处，只切可见性：隐藏的树保留滚动位置，切换不改变布局。
-   两级：外层是层（#browse、#preview、#notice、#info），#browse 里再叠三个面板（目录树、图标、搜索结果），搜索框在它们上面。 */
+   两级：外层是层（#browse、#preview、#notice、#info），#browse 里再叠三个面板（目录树、图标、搜索结果），搜索框那一行在它们上面。 */
 #stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; } /* 裁掉层级过渡时横向溢出的那一层；菜单、提示是它的兄弟节点，不受裁切 */
 .pane { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: var(--safe-bottom); }
 .pane.off { visibility: hidden; pointer-events: none; }
@@ -64,11 +64,14 @@ p { margin: 0; }
 #preview, #info { z-index: 1; }
 .browse { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; } /* 底部的安全区归里面的三个面板 */
 #panes { position: relative; flex: 1 1 auto; min-height: 0; }
-/* 搜索框（第 18.3 节）：常驻在 #browse 顶上，不随列表滚动。字号不小于 16 点：iPhone 上小于 16 点聚焦时页面会放大。颜色只用 --coda-*。 */
-.searchbar { flex: none; padding: 6px 8px; }
+/* 资源页唯一的一行（docs/design/phase-8.md 第 2 节）：返回（要用时）、搜索框、⋯，常驻在 #browse 顶上，不随列表滚动。
+   高度跟着里面的搜索框和按钮走，字号调大时一起长高。字号不小于 16 点：iPhone 上小于 16 点聚焦时页面会放大。颜色只用 --coda-*。 */
+.searchbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); }
+.searchbar button.sbtn { width: 26px; height: 24px; }
+.sback { margin-left: -8px; } /* 有返回时左边只留 4 点 */
 /* 胶囊形（第 18.3 节，仿 Codex 的搜索栏）：底色 --coda-fill，平时留 1px 透明边（聚焦时换色不跳动）；放大镜和 placeholder 用三级文字色。
    聚焦：卡片色底、强调色约 55% 的边、3 点强调色约 18% 的光晕，没有 outline。Mac 的字跟正文，iPhone 不小于 16 点（小于 16 点聚焦时页面会放大）。 */
-.sfield { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px; background: var(--coda-fill, var(--hover));
+.sfield { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; height: calc(var(--coda-font-size, 13px) + 11px); padding: 0 9px; border: 1px solid transparent; border-radius: 999px; background: var(--coda-fill, var(--hover));
   transition: border-color .12s, box-shadow .12s, background-color .12s; }
 .sico { flex: none; display: grid; place-items: center; color: var(--coda-tertiary, #a1a1a6); }
 .sico svg { display: block; width: 14px; height: 14px; }
@@ -78,10 +81,14 @@ p { margin: 0; }
 .sfield:focus-within { background: var(--coda-card, var(--coda-background, #fff)); border-color: color-mix(in srgb, var(--coda-accent, #0a84ff) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--coda-accent, #0a84ff) 18%, transparent); }
 .sfield button.sclear { width: 22px; height: 22px; color: var(--coda-tertiary, #a1a1a6); } /* 比 button.icon 的灰色优先 */
-.coda-ios .sfield { height: 36px; padding: 0 12px; gap: 8px; }
+.coda-ios .sfield { height: calc(var(--coda-font-size, 17px) + 19px); padding: 0 12px; gap: 8px; }
 .coda-ios .sfield input { font-size: max(16px, 1em); }
 .coda-ios .sico svg { width: 16px; height: 16px; }
-.coda-ios .searchbar { padding: 8px 16px 4px; }
+.coda-ios .searchbar { gap: 0; min-height: 52px; padding: 4px 4px 4px 16px; border: 0; }
+.coda-ios .searchbar button.sbtn { width: 44px; height: 44px; border-radius: var(--coda-radius, 10px); color: var(--coda-accent, #0a84ff); }
+.coda-mac .searchbar button.sbtn[aria-expanded="true"] { background: var(--coda-selection, var(--hover)); color: var(--coda-accent, #0a84ff); }
+.coda-ios .sback { margin-left: -12px; }
+.searchbar .land-only { display: none; }
 @media (prefers-reduced-motion: reduce) { .sfield { transition: none; } }
 /* 结果面板：状态行一行，下面是结果列表（复用目录树的行和虚拟列表）。结果行的名字里匹配的部分加粗。 */
 .search { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
@@ -98,25 +105,17 @@ html.moving, html.moving body, html.moving #stage { pointer-events: none; }
 .notice-icon { display: grid; place-items: center; margin-bottom: 6px; color: var(--coda-secondary, #6e6e73); }
 .notice-icon svg { display: block; color: inherit; } /* 说明区的图标不上色 */
 
-/* 页内工具条：iPhone 资源页在顶部（返回、根目录名或文件名、⋯）。没有 coda.toolbar 的其他平台（harness）是一条文字按钮。 */
+/* 页内工具条：iPhone 资源页横屏时顶上的「返回」。没有 coda.toolbar 的文件页（harness）是一条文字按钮。 */
 .bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .bar button { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--coda-radius, 6px); color: var(--coda-secondary, #6e6e73); }
-.bar button.on { color: var(--coda-accent, #0a84ff); }
 .bar svg { display: block; flex: none; }
-.bar-title { padding: 0 8px; font-weight: 600; }
 
 /* 树：只画可见的一段，行高固定（tree.mjs 量 .row 的高度）。
    Mac 是侧栏列表：左右缩进 8 点，行有圆角，选中用 --coda-selection。 */
-/* 标题行：根目录名，随内容滚走。它在滚动容器里占着自己的高度，tree.mjs 把 spacer 的 offsetTop 扣掉。 */
-/* 字号比 0.8.0 之前（.85em，约 11 点）大一号（.92em，约 12 点）：worktree 的项目名是主，后缀 .rn-tag 用回原来的字号（第 19.6 节）；普通文件夹名同样大一号，标题不因会话不同忽大忽小。 */
-.section { padding: 10px 16px 4px; font-size: .92em; font-weight: 600; color: var(--coda-secondary, #6e6e73); cursor: default; }
-/* worktree 根目录名的后缀（`worktree-c037`、`wt-c037`，前面的空格也在里面）：常规字重、三级灰、比项目名小一号；em 跟着标题走（跟 --coda-font-size，不写死点数）。
-   后缀的颜色在浅色下对比度约 2.6:1（作者选的，第 19.6 节第 4 条），它是次要信息。 */
-.rn-tag { font-weight: 400; font-size: .88em; color: var(--coda-tertiary, #a1a1a6); }
-.section .rn-tag { font-size: .924em; } /* .92em 的标题里 .924em 是约 11 点，即原来标题的字号 */
 /* 行宽按 #tree 的宽度查询：窄于约 220 点时 Mac 的 meta 不显示。 */
 #tree { container: tree / inline-size; }
 .spacer { position: relative; margin: 0 8px; }
+.coda-mac #tree .spacer { margin-top: 4px; } /* 那一行下面留 4 点；搜索结果上面是状态行，不留 */
 .win { position: absolute; left: 0; right: 0; top: 0; }
 /* 缩进按行的 --d（深度）算，iPhone 的分隔线起点也用它。 */
 .row { position: relative; display: flex; align-items: center; gap: 4px; height: var(--row-h); padding: 0 8px 0 calc(var(--indent) * var(--d, 0) + var(--pad));
@@ -148,13 +147,15 @@ html.moving, html.moving body, html.moving #stage { pointer-events: none; }
 
 /* 预览：头部永远占一行名字加一行说明，加载和失败只换下面的内容。 */
 .preview { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; } /* 底部的安全区归 .pbody（iPhone，见 .coda-ios .pbody） */
-.phead button, .ghead button { flex: none; white-space: nowrap; }
-.phead, .ghead { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.pico, .ghico { flex: none; display: grid; place-items: center; color: var(--coda-secondary, #6e6e73); }
-.pico svg, .ghico svg { display: block; }
+.phead button { flex: none; white-space: nowrap; }
+.phead { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+/* 资源管理器页的页内预览（只有这一页有 #browse）：侧栏窄于 360 点时头部不放「拷贝路径」，给文件名让地方。 */
+@media (width < 360px) { #browse ~ #preview .phead button[aria-label="拷贝路径"] { display: none; } }
+.pico { flex: none; display: grid; place-items: center; color: var(--coda-secondary, #6e6e73); }
+.pico svg { display: block; }
 button.icon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--coda-radius, 6px); color: var(--coda-secondary, #6e6e73); }
 button.icon svg { display: block; }
-.pname, .gname-head { font-weight: 600; }
+.pname { font-weight: 600; }
 .pbody { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .code { display: flex; width: max-content; min-width: 100%; font: .9em/1.55 var(--coda-mono, ui-monospace, Menlo, monospace); }
 .code pre { margin: 0; font: inherit; }
@@ -316,7 +317,7 @@ iframe.web.dark { background: #1e1e1e; }
 .coda-ios .irow { flex-direction: column; gap: 0; padding: 8px 4px; }
 .coda-ios .ilabel { width: auto; text-align: left; font-size: .85em; }
 
-/* 图标视图：头部同预览（样式和 .phead 一样，类名另取，页面和 harness 里按 .phead 查预览头部的不会撞上），下面一个滚动的 .gbody，只画可见的一段（grid.mjs 量 .cell 的宽和高）。
+/* 图标视图：一个滚动的 .gbody，只画可见的一段（grid.mjs 量 .cell 的宽和高）。
    单元格宽度固定，Mac 约 72 点、iPhone 约 88 点；列数按容器宽度算，每列的宽度平分余下的空间，单元格在列里居中。说明项占满一整行。 */
 :root { --cell-w: 72px; --gico: 32px; --gname-h: calc(var(--coda-font-size, 13px) * 2.4); --note-h: calc(var(--coda-font-size, 13px) * 2.4); }
 .coda-ios { --cell-w: 88px; --gico: 40px; --note-h: 44px; }
@@ -361,7 +362,6 @@ iframe.web.dark { background: #1e1e1e; }
 /* iPhone：行和按钮至少 44 点；行高 58 点（两行：名字、日期 · 大小）在这里定，tree.mjs 量 .row 得到，不另写一份。
    目录树是 Coda 卡片外形的分组列表：.spacer 就是卡片（高度已等于全部行高），首尾圆角不用逐行判断。 */
 .coda-ios { --row-h: 58px; --indent: 20px; --pad: 16px; }
-.coda-ios .section { display: none; } /* 根目录名归页内工具条 */
 .coda-ios .spacer { margin: 8px 16px; overflow: hidden; border-radius: var(--coda-radius-card, 12px); background: var(--coda-card, var(--coda-secondary-background, #fff)); }
 /* 描边用伪元素：不占尺寸，spacer 加 border 会让内容区少 2 点，末行被裁。 */
 .coda-ios .spacer::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--coda-outline, var(--line)); border-radius: inherit; pointer-events: none; }
@@ -381,9 +381,8 @@ iframe.web.dark { background: #1e1e1e; }
 .coda-ios button { min-height: 44px; min-width: 44px; }
 .coda-ios .bar { gap: 0; padding: 0 8px; }
 .coda-ios .bar button { gap: 6px; padding: 0 12px; border-radius: var(--coda-radius, 10px); color: var(--coda-accent, #0a84ff); }
-.coda-ios .bar button.icon { padding: 0; justify-content: center; }
-.coda-ios .phead, .coda-ios .ghead { padding: 4px 12px; gap: 4px; }
-.coda-ios .phead button, .coda-ios .ghead button { padding: 0 8px; }
+.coda-ios .phead { padding: 4px 12px; gap: 4px; }
+.coda-ios .phead button { padding: 0 8px; }
 .coda-ios .pinspect { min-height: 36px; max-width: 104px; font-size: max(14px, .9em); }
 .coda-ios .mdensity { min-height: 36px; }
 .coda-ios .muvmodes button { min-height: 36px; min-width: 44px; padding: 0 8px; }
@@ -394,7 +393,7 @@ iframe.web.dark { background: #1e1e1e; }
 
 /* 横屏：客户端隐藏导航栏，页面自己给返回。近似 verticalSizeClass 的判断，不等价（iPad、Duo 不单独适配）。 */
 .bar .exit, .bar.exit-only { display: none; } /* 只有返回的工具条（属性页）：返回不显示，整条也不占高度 */
-@media (orientation: landscape) and (max-height: 500px) { .coda-ios .bar .exit { display: inline-flex; } .coda-ios .bar.exit-only { display: flex; } }
+@media (orientation: landscape) and (max-height: 500px) { .coda-ios .bar .exit, .coda-ios .searchbar .land-only { display: inline-flex; } .coda-ios .bar.exit-only { display: flex; } }
 
 /* 文件内查找（第 18.6 节）：查找条在预览头部下面、正文上面，不随正文滚动。输入框字号不小于 16 点，按钮至少 44 点（iPhone 的最小触摸尺寸在 .coda-ios button 里）。
    高亮全部匹配和当前这处：颜色从 --coda-accent 用 color-mix 派生（第 9 节），不改文字颜色。 */
@@ -415,3 +414,45 @@ iframe.web.dark { background: #1e1e1e; }
 .pbody.finding ::highlight(find) { background-color: color-mix(in srgb, var(--coda-accent, #0a84ff) 25%, transparent); }
 /* 当前这处：底色 50%，文字改成正文色（--coda-foreground，和 :root 一样），不显示代码着色，同系统浏览器的查找。全部匹配不改文字颜色。 */
 .pbody.finding ::highlight(find-current) { background-color: color-mix(in srgb, var(--coda-accent, #0a84ff) 50%, transparent); color: var(--coda-foreground, #1d1d1f); }
+
+/* 标签里那一页（view/tab.html，docs/design/phase-8.md 第 3 节）：没有头部。右下角一组图标，同一行左边一行小字；从下往上再是 3D 的动画控制、出错的提示。
+   这几层的位置只从下面几个量算：--dock-b 离底边多远，--dock-h 那一行多高，--under 正文底下已经让出的安全区，--lift 出错的提示和短提示的位置。 */
+.tabpage { --dock-b: 16px; --dock-h: 30px; --gap: 8px; --under: 0px; --mbar-h: calc(var(--coda-font-size, 13px) * 1.45 + 10px);
+  --base: calc(var(--dock-b) + var(--dock-h) + var(--gap)); --lift: var(--base); }
+.coda-ios .tabpage { --dock-b: max(20px, calc(var(--safe-bottom) + 8px)); --dock-h: 48px; --gap: 10px; --under: var(--safe-bottom); --mbar-h: max(44px, calc(var(--coda-font-size, 17px) * 1.45 + 10px)); }
+.tabpage:has(.mbar:not([hidden])) { --lift: calc(var(--base) + var(--mbar-h) + var(--gap)); }
+.tabpage .hint { bottom: var(--lift); }
+/* 整行的空白处不接指针，点得到下面的内容；小字也不接。 */
+.pdock { position: absolute; z-index: 1; left: 12px; right: 16px; bottom: var(--dock-b); min-height: var(--dock-h); display: flex; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.coda-ios .pdock { left: 14px; right: 14px; }
+.pinfo { flex: 0 1 auto; min-width: 0; margin-right: auto; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--coda-background, #fff) 82%, transparent); }
+.pinfo.loading { animation: pinfo-late 0s .25s backwards; } /* 很快就读完的不闪一下 */
+@keyframes pinfo-late { from { visibility: hidden; } }
+.floating:has(> .pbody:empty) .pinfo { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: max-content; max-width: calc(100% - 24px); }
+.pfloat { flex: none; display: flex; gap: 2px; padding: 2px; pointer-events: auto; border: 1px solid var(--coda-outline, var(--line)); border-radius: 9px; background: var(--coda-card, var(--coda-background, #fff)); box-shadow: var(--shadow-menu); }
+.coda-ios .pfloat { padding: 1px 4px; border-radius: 24px; }
+.pfloat:not(:has(> :not([hidden]))) { display: none; }
+.pfabs { display: flex; gap: 2px; }
+.pfloat button.icon, .pfloat .pinspect-slot { width: 26px; height: 24px; }
+.pfloat svg { display: block; width: 16px; height: 16px; }
+.coda-ios .pfloat button.icon, .coda-ios .pfloat .pinspect-slot { width: 44px; height: 44px; color: var(--coda-accent, #0a84ff); }
+.coda-ios .pfloat svg { width: 21px; height: 21px; }
+.pfloat .pinspect-slot { position: relative; display: grid; place-items: center; border-radius: var(--coda-radius, 6px); color: var(--coda-secondary, #6e6e73); }
+.pfloat .pinspect-slot:has(:focus-visible) { outline: 2px solid var(--coda-accent, #0a84ff); outline-offset: 2px; }
+.pfloat .pinspect { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; max-width: none; opacity: 0; font-size: 16px; } /* 小于 16 点时 iPhone 聚焦会放大页面 */
+.coda-mac .pfloat button.icon[aria-pressed="true"], .coda-mac .pfloat .pinspect-slot.on { color: var(--coda-accent, #0a84ff); background: var(--coda-selection, var(--hover)); }
+.coda-ios .pfloat [aria-pressed="true"] svg, .coda-ios .pfloat .pinspect-slot.on svg { border-radius: 7px; background: var(--coda-accent, #0a84ff); color: var(--coda-card, #fff); box-shadow: 0 0 0 5px var(--coda-accent, #0a84ff); }
+.palert { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: var(--lift); display: flex; align-items: center; gap: 8px; padding: 8px 12px; overflow-wrap: anywhere;
+  border: 1px solid var(--coda-outline, var(--line)); border-radius: var(--coda-radius-card, 10px); background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-orange, #b25000); box-shadow: var(--shadow-menu); }
+.palert span { flex: 1 1 auto; min-width: 0; }
+.palert button { flex: none; white-space: nowrap; }
+.coda-ios .palert { left: 14px; right: 14px; min-height: 46px; padding: 0 6px 0 14px; }
+.tabpage .mbar { left: 12px; bottom: calc(var(--base) - var(--under)); height: var(--mbar-h); max-width: calc(100% - 24px); }
+.coda-ios .tabpage .mbar { left: 14px; max-width: calc(100% - 28px); }
+.tabpage .mbar button { flex: none; white-space: nowrap; }
+.tabpage .mclip { min-width: 0; max-width: 220px; }
+/* 正文末尾的说明：看源码横向滚动时留在左边。 */
+.pnote { position: sticky; left: 0; width: max-content; max-width: 100%; margin: 0; padding: 4px 12px 8px; }
+.md + .pnote { padding-left: 16px; }
+/* 文字类的内容末尾多留一截空，最后几行滚得到图标上面；有出错的提示时再加 --alert（preview.mjs 量的），滚得到提示上面。 */
+.tabpage .pbody > :is(.code, .md, .pnote):last-child { margin-bottom: calc(var(--dock-b) + var(--dock-h) - var(--under) + 4px + var(--alert, 0px)); }

@@ -45,6 +45,7 @@ const preview = mountPreview($('preview'), {
   source,
   copy: text => coda.copy(text),
   titleInHead: false, copyInHead: false, findButton: true, offerRetry: true, // 文件名、下载、分享归 Coda
+  floating: { say: text => hint.show(text) }, // 不画头部，按钮浮在内容的角上
   swapChanged: true,
   unpreviewableHint: '可以在右上角「⋯」里换成「内置预览」。',
   attachMedia: coda.platform === 'mac' ? attachBuffered : null,
