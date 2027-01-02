@@ -308,6 +308,29 @@ iframe.web.dark { background: #1e1e1e; }
   background: var(--coda-card, var(--coda-background, #fff)); color: var(--coda-foreground, #1d1d1f); overflow-wrap: anywhere; }
 .hint.warn { color: var(--coda-orange, #b25000); }
 
+/* 导入的进度（docs/design/phase-9.md 第 3 节）：资源页最下面自己占一行，不盖住任何一种画面。只有资源页有 .foot。
+   出现时底部安全区由它来让，上面的面板不再留一份；短提示在它上面（.foot 没有它时高度是 0，短提示还在原来的位置）。 */
+.foot { position: relative; flex: none; }
+.foot .hint { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 8px + var(--safe-bottom)); }
+.foot:has(> .importbar:not([hidden])) .hint { bottom: calc(100% + 8px); }
+body:has(.importbar:not([hidden])) #stage { --safe-bottom: 0px; }
+.importbar { padding: 6px 12px calc(6px + var(--safe-bottom)); border-top: 1px solid var(--line); }
+.imrow { display: flex; align-items: center; gap: 4px; }
+.imrow button { flex: none; white-space: nowrap; padding: 2px 6px; text-align: center; }
+.imtext { flex: 1 1 auto; min-width: 0; }
+/* 长文件名、长目录名省略，前后的字和按钮不被挤掉；停住时原因放不下就换行。 */
+.imtitle, .imdetail { display: flex; min-width: 0; }
+.imlead, .imtail { flex: none; white-space: pre-wrap; }
+.imname, .imdir { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.importbar.stopped .imtitle { flex-wrap: wrap; }
+.importbar.stopped .imtail { flex: 0 1 auto; color: var(--coda-orange, #b25000); }
+.imdetail { flex-wrap: wrap; font-size: .85em; font-variant-numeric: tabular-nums; }
+.impercent { white-space: pre-wrap; }
+.improgress { height: 3px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: var(--coda-fill, var(--hover)); }
+.imfill { height: 100%; background: var(--coda-accent, #0a84ff); transition: width .2s linear; }
+@media (prefers-reduced-motion: reduce) { .imfill { transition: none; } }
+.imlines { max-height: calc(1.45em * 5); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+
 /* 属性页：头部和正文同预览（.preview 的 .phead、.pbody）；正文是 标签 值 两列，值可以折行、可以选中。 */
 .ibody { padding: 8px 12px calc(12px + var(--safe-bottom)); }
 .irow { display: flex; gap: 12px; padding: 5px 0; }

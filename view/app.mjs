@@ -1,5 +1,5 @@
 // 资源管理器的页面入口：消息收发、状态保留、搜索框那一行和「更多」菜单、图标视图的进入和返回、搜索。状态在 model.mjs，渲染在 tree.mjs、grid.mjs、preview.mjs 和 info.mjs，菜单和提示在 menu.mjs 和 hint.mjs，滚动位置的恢复在 restore.mjs，
-// 文件名搜索的状态在 search.mjs、搜索框在 searchbar.mjs、「在目录中显示」在 locate.mjs、文件交给 Coda 的行菜单在 filemenu.mjs。
+// 文件名搜索的状态在 search.mjs、搜索框在 searchbar.mjs、「在目录中显示」在 locate.mjs、文件交给 Coda 的行菜单在 filemenu.mjs、导入文件的队列在 importer.mjs、底部那条进度在 importbar.mjs。
 import { EXIT, paintBar } from './bar.mjs';
 import { createChat } from './chat.mjs';
 import { connect } from './connection.mjs';
@@ -10,10 +10,12 @@ import { addressOf, createFileMenu } from './filemenu.mjs';
 import { mountGrid } from './grid.mjs';
 import { mountHint } from './hint.mjs';
 import { icon } from './icons.mjs';
+import { mountImportBar } from './importbar.mjs';
+import { createImporter } from './importer.mjs';
 import { mountInfo } from './info.mjs';
 import { createLocator } from './locate.mjs';
 import { mountMenu } from './menu.mjs';
-import { Model, STATE_LIMIT, View, noticeText, parseState, putSession, trimState } from './model.mjs';
+import { Model, STATE_LIMIT, View, noticeText, parseState, parentOf, putSession, trimState } from './model.mjs';
 import { showNotice } from './notice.mjs';
 import { mountPreview } from './preview.mjs';
 import { pageSource } from './source.mjs';
@@ -133,6 +135,53 @@ const locator = createLocator({
     notify: text => hint.show(text, { warn: false }),
   },
 });
+// ---- 导入文件（设计见 docs/design/phase-9.md）----
+let canImport = true; // root 消息带 import: false 时是这个版本的 Coda 不能导入
+const importer = createImporter({
+  call: (type, fields) => conn.link.call(type, fields),
+  fetch: (url, init) => fetch(url, init),
+  onChange: () => importBar.paint(importer.state()),
+  notify: (text, options) => hint.show(text, options),
+  onPlaced: showImported,
+  onMaybe: refreshLayer,
+  onSettled: locateImported,
+});
+const importBar = mountImportBar($('importbar'), importer);
+const picker = $('picker');
+let picking = null; // 点菜单那一刻定下的目标、会话、根目录和接管计数
+function pickFiles(dir) {
+  if (!canImport) return hint.show('这个版本的 Coda 不能导入');
+  picking = { dir, generation: conn.link.generation, scope: model.scope, takeover };
+  picker.value = ''; // 同一个文件能再选一次
+  picker.click(); // 要有用户的点击才弹得出来：和菜单项的点击在同一个同步过程里
+}
+picker.addEventListener('change', () => {
+  const files = [...picker.files];
+  if (files.length === 0) return;
+  if (picking.generation !== conn.link.generation || picking.scope !== model.scope) return hint.show('会话已经换了，没有导入');
+  importer.add(files, picking);
+});
+// 现在显示着、或读过的那一层才重新取。
+function refreshLayer(dir) {
+  if (model.requested().includes(dir) || model.dirs.has(dir)) model.retry(dir);
+}
+// 放好一个就刷新目标那一层。列表视图里收起的目标一批只展开一次；上层没展开的不在这里展开，留给定位去做。
+function showImported({ dir }, batch) {
+  if (model.view === View.LIST && dir !== '' && !batch.expanded.has(dir)) {
+    batch.expanded.add(dir);
+    const parent = parentOf(dir);
+    if (!model.expanded.has(dir) && (parent === '' || model.expanded.has(parent))) return model.toggle(dir);
+  }
+  refreshLayer(dir);
+}
+// 整批传完：从点菜单到现在用户没动过界面、也没在搜索或看预览，就定位到第一个导入的。
+async function locateImported({ group }) {
+  const first = group.items.find(item => item.placed);
+  const undisturbed = () => takeover === group.takeover && group.generation === conn.link.generation && group.scope === model.scope && !searching() && mode() === 'browse';
+  if (!first || !undisturbed()) return;
+  await model.whenLoaded(first.dir); // 等刚发出的刷新回来
+  if (undisturbed()) locator.show(first.placed.path);
+}
 function searchInput(value) {
   locator.cancel(); // 重新输入搜索词：定位作废
   search.input(value);
@@ -446,6 +495,7 @@ const moreMenu = () => isIOS && mode() === 'preview' ? { items: [
   { label: '拷贝路径', run: () => preview.copyPath() }, // 相对路径
 ] } : ({ items: [
   { label: '刷新', run: () => act('refresh') },
+  { label: '导入文件…', run: () => pickFiles(model.view === View.ICONS ? model.cwd : '') }, // 图标视图是正开着的那一层，列表是最外层
   { label: '显示隐藏文件', checked: model.showHidden, run: () => act('hidden') },
   { label: '显示', submenu: { items: [
     { heading: '视图' },
@@ -559,6 +609,8 @@ function rowMenu(event, row, box, { result = false } = {}) {
     ],
   });
 }
+// 文件夹（含指向工作目录里文件夹的链接）的行菜单里单独一组。
+const importItems = row => (row.kind === EntryKind.DIR ? [{ label: '导入到这里…', run: taken(() => pickFiles(row.path)) }, { separator: true }] : []);
 // 行菜单顶上是路径，下面一行 大小 · 完整修改时间（文件夹只有修改时间，读不到就没有这一行）；指向外面的链接和不能打开的条目没有元数据，不显示这一行。
 // 不能打开的条目（指向外面或失效的链接、other）没有「添加到聊天」，和不能拖动一致；它们仍有拷贝路径和属性。
 function pathMenu(event, row) {
@@ -571,6 +623,7 @@ function pathMenu(event, row) {
   menuFrom = 'browse';
   menu.open(event, { title: row.path, detail: dead ? undefined : infoText(row) || undefined, items: [
     ...open,
+    ...importItems(row),
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(row.path)) }]),
     { label: '拷贝相对路径', run: taken(() => coda.copy(row.path)) },
     { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${row.path}`)) },
@@ -590,6 +643,7 @@ function resultMenu(event, row) {
   menuFrom = 'result';
   menu.open(event, { title: path, items: [
     ...open,
+    ...importItems(row),
     ...(dead ? [] : [{ label: '添加到聊天', run: taken(() => chat.add(path)) }]),
     { label: '拷贝相对路径', run: taken(() => coda.copy(path)) },
     { label: '拷贝绝对路径', run: taken(() => coda.copy(`${model.root.path}/${path}`)) },
@@ -794,6 +848,7 @@ function onSession(data) {
   epoch++;
   cancelExternal();
   hint.hide();
+  if (importer.reset()) hint.show('会话已经换了，导入停了');
   const saved = persisted.sessions[data.session] ?? null;
   pending = saved?.opened ? { preview: { top: saved.scroll.top, left: saved.scroll.left }, path: saved.opened } : { preview: null, path: null };
   model.receive(data, saved);
@@ -808,13 +863,16 @@ function onSession(data) {
 
 function onRoot(data) {
   const before = model.root;
+  canImport = data.import !== false;
   if (data.state !== before?.state || data.path !== before?.path) { menu.hide(); fileMenu.invalidate(); tree.reset(); grid.reset(); hits.reset(); intent = null; endRunning(); } // 开着的菜单、画着的行和按着的长按指的都是旧根目录下的；换根目录不播过渡
   if (data.state !== RootState.READY || before?.path !== data.path) { cancelExternal(); closeInfo(false, true); } // 属性页看的是旧根目录下的路径
   const scope = model.scope;
   if (data.state !== RootState.READY) { search.suspend(); locator.cancel(); } // 根目录暂不可用：取消在途搜索，丢掉结果，搜索词留着；定位作废（再就绪也不接着做）
   const done = model.receive(data);
-  if (model.scope !== scope) { invalidateScroll(); pending.preview = null; press.reset(); clearSearch(); locator.cancel(); } // 换了根目录（同根重建不算）：旧根目录的位置和记录不能给新的用，待恢复的预览位置也是；搜索词和结果清空
-  else if (data.state === RootState.READY) search.resume(); // 再就绪时 scope 没变：重搜
+  if (model.scope !== scope) { // 换了根目录（同根重建不算）：旧根目录的位置和记录不能给新的用，待恢复的预览位置也是；搜索词和结果清空；在传的导入整队丢掉
+    invalidateScroll(); pending.preview = null; press.reset(); clearSearch(); locator.cancel();
+    if (importer.reset()) hint.show('会话已经换了，导入停了');
+  } else if (data.state === RootState.READY) search.resume(); // 再就绪时 scope 没变：重搜
   if (done && data.state === RootState.READY) {
     if (before?.path !== data.path) { if (model.opened !== null) preview.reload(); } else preview.refresh(); // 换了根目录，opened 已清空：旧预览随即关掉，不再读
   }

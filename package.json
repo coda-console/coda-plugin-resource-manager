@@ -2,9 +2,9 @@
   "id": "resource-manager",
   "name": "@coda-console/resource-manager",
   "displayName": "资源管理器",
-  "description": "浏览会话目录，预览文本、网页、图片、音视频与 3D 模型",
+  "description": "浏览会话目录，预览文本、网页、图片、音视频与 3D 模型，从手上的设备导入文件",
   "icon": { "symbol": "folder.fill", "color": "blue" },
-  "version": "0.15.0",
+  "version": "0.16.0",
   "categories": ["工作流程"],
   "license": "MIT",
   "repository": {
@@ -19,6 +19,7 @@
     "test:rich-find": "node test/harness/rich-find.mjs",
     "test:html-preview": "node test/harness/html-preview.mjs",
     "test:tab": "node test/harness/tab.mjs",
+    "test:import": "node test/harness/import.mjs",
     "check:coda": "npx --yes @coda-console/plugin-check@0.8.31 . --manifest"
   },
   "engines": { "coda": 23 },

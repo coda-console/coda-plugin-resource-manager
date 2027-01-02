@@ -434,7 +434,7 @@ test('行菜单两端逐项（目录树、图标视图、搜索结果）：没�
       await flush();
       const at = name => (view === 'icons' ? cellNamed(page, name) : row(page, name));
       check(page, at('a.board.json'), [...opening('打开'), ...rest], `${platform} ${view} 文件`);
-      check(page, at('dir'), [...opening(view === 'icons' ? '打开' : '展开'), ...rest], `${platform} ${view} 文件夹`);
+      check(page, at('dir'), [...opening(view === 'icons' ? '打开' : '展开'), '导入到这里…', ...rest], `${platform} ${view} 文件夹`);
       check(page, at('out.txt'), dead, `${platform} ${view} 失效的链接`);
     }
     const { page, host, tick } = await open(t, { roots, platform });

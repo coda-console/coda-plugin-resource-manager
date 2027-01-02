@@ -49,15 +49,15 @@ const checked = page => checkedIn(page).filter(label => SORTS.includes(label));
 for (const platform of ['mac', 'ios']) {
   const side = platform === 'mac' ? 'Mac' : 'iPhone';
 
-  test(`${side} ⋯ 菜单：刷新、显示隐藏文件、「显示」›；「显示」里小标题「视图」列表 / 图标，分隔线，小标题「排序」名称 / 种类 / 日期 / 大小，当前项有对勾`, async t => {
+  test(`${side} ⋯ 菜单：刷新、显示隐藏文件、「显示」›（刷新后面是「导入文件…」）；「显示」里小标题「视图」列表 / 图标，分隔线，小标题「排序」名称 / 种类 / 日期 / 大小，当前项有对勾`, async t => {
     const ctx = await start(t, { platform });
     const { page } = ctx;
     ctx.more();
     assert.ok(visible(page.menu));
-    assert.deepEqual(page.menu.children.map(node => node.tagName), ['BUTTON', 'BUTTON', 'BUTTON'], '只有三项，排序不平铺');
-    assert.deepEqual(items(page).map(node => node.textContent), ['刷新', '显示隐藏文件', '显示']);
-    assert.deepEqual(items(page).map(node => node.getAttribute('role')), ['menuitem', 'menuitemcheckbox', 'menuitem']);
-    assert.deepEqual(items(page).map(node => node.getAttribute('aria-haspopup')), [null, null, 'menu']);
+    assert.deepEqual(page.menu.children.map(node => node.tagName), ['BUTTON', 'BUTTON', 'BUTTON', 'BUTTON'], '只有四项，排序不平铺');
+    assert.deepEqual(items(page).map(node => node.textContent), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
+    assert.deepEqual(items(page).map(node => node.getAttribute('role')), ['menuitem', 'menuitem', 'menuitemcheckbox', 'menuitem']);
+    assert.deepEqual(items(page).map(node => node.getAttribute('aria-haspopup')), [null, null, null, 'menu']);
     assert.equal(item(page, '显示').getAttribute('aria-expanded'), 'false');
     assert.equal(item(page, '显示').find(node => node.classList.contains('sub-arrow')).length, 1, '右边有箭头');
 

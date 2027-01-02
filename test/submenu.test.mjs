@@ -39,7 +39,7 @@ test('Mac 鼠标移到「显示」：放得下时在根面板左边弹出侧面�
   hover(item);
   assert.ok(visible(page.menu) && visible(page.submenu));
   assert.deepEqual(labelsOf(page.submenu), ['列表', '图标', '名称', '种类', '日期', '大小'], '侧面板里是视图和排序，没有返回行');
-  assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示'], '根面板不变');
+  assert.deepEqual(labelsOf(page.menu), ['刷新', '导入文件…', '显示隐藏文件', '显示'], '根面板不变');
   assert.equal(item.getAttribute('aria-expanded'), 'true');
   assert.equal(page.submenu.style.left, '98px', '根面板左边 200，减去侧面板宽 100，再留 2 点空隙');
   assert.match(page.submenu.style.top, /min\(55px,/, '第一项和「显示」对齐：项的上边 60 减去面板的边框和内边距');
@@ -69,7 +69,7 @@ test('Mac 侧面板放不下（根面板左边没有够宽的地方）：悬停�
   const item = root('显示');
   hover(item);
   assert.equal(visible(page.submenu), false, '悬停放不下就不动，免得内容在鼠标底下突然换掉');
-  assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示']);
+  assert.deepEqual(labelsOf(page.menu), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
   assert.equal(item.getAttribute('aria-expanded'), 'false');
   item.dispatch('click');
   assert.equal(visible(page.submenu), false);
@@ -212,7 +212,7 @@ for (const platform of ['ios', 'mac']) {
     assert.equal(page.menu.children[0].textContent, '返回', '返回在最顶上一行');
     named(page.menu, '返回').dispatch('click');
     assert.ok(visible(page.menu));
-    assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示']);
+    assert.deepEqual(labelsOf(page.menu), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
     assert.equal(button.getAttribute('aria-expanded'), 'true');
   });
 
@@ -234,7 +234,7 @@ for (const platform of ['ios', 'mac']) {
     assert.equal(sorts().length, before[0], '退回之后下一层的旧按钮不响应，排序没换');
     assert.ok(visible(page.menu), '菜单也没关');
     show.dispatch('click'); // 退回后重画的「显示」是新按钮；旧的已经不在页面上，点它没有反应
-    assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示']);
+    assert.deepEqual(labelsOf(page.menu), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
     root('显示').dispatch('click');
     assert.deepEqual(labelsOf(page.menu).slice(0, 2), ['返回', '列表'], '新按钮能再进一次');
   });
@@ -248,7 +248,7 @@ for (const platform of ['ios', 'mac']) {
     assert.equal(visible(page.menu), false);
     assert.equal(sorts().at(-1), 'size');
     more();
-    assert.deepEqual(labelsOf(page.menu), ['刷新', '显示隐藏文件', '显示'], '重开是第一层，不停在上次的下一层');
+    assert.deepEqual(labelsOf(page.menu), ['刷新', '导入文件…', '显示隐藏文件', '显示'], '重开是第一层，不停在上次的下一层');
   });
 
   test(`${side}：在下一层按 Escape、点外面、换会话都关整个菜单`, async t => {
@@ -367,9 +367,9 @@ test('iPhone 切换视图：下一层里选「图标」关闭菜单，换成图�
 test('shown 辅助：只数看得到的面板', async t => {
   const { page, more, root } = await start(t, { room: true });
   more();
-  assert.deepEqual(shown(page).map(node => node.textContent), ['刷新', '显示隐藏文件', '显示']);
+  assert.deepEqual(shown(page).map(node => node.textContent), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
   hover(root('显示'));
-  assert.equal(shown(page).length, 9);
+  assert.equal(shown(page).length, 10);
 });
 
 test('小标题和选项同层：这一层有对勾列时，小标题前有同宽的空位（.check），文字在选项的文字之前同样的位置', async t => {

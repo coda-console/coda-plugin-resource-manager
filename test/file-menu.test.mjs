@@ -89,7 +89,7 @@ for (const platform of PLATFORMS) for (const view of VIEWS) {
     const tail = [...(view === 'search' ? ['在目录中显示'] : []), '属性'];
     const folder = platform === 'ios' ? [] : [view === 'tree' ? '展开' : '打开'];
     const dead = ['拷贝相对路径', '拷贝绝对路径', ...tail];
-    for (const [path, labels] of [['dir', [...folder, '添加到聊天', ...dead]], ['dead', dead], ['dev', dead]]) {
+    for (const [path, labels] of [['dir', [...folder, '导入到这里…', '添加到聊天', ...dead]], ['dead', dead], ['dev', dead]]) {
       ask(ctx, path);
       assert.deepEqual(own(ctx.page), labels, path);
       assert.deepEqual(marked(ctx.page, view), [], '自己的菜单顶上写着路径，不加记号');

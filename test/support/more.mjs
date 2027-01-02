@@ -16,7 +16,7 @@ export function showLayer(page) {
 }
 // 点一项：视图和排序项先进「显示」。
 export function pick(page, label) {
-  const target = ['刷新', '显示隐藏文件', '显示'].includes(label) ? named(page, label) : showLayer(page).find(node => node.textContent === label);
+  const target = ['刷新', '导入文件…', '显示隐藏文件', '显示'].includes(label) ? named(page, label) : showLayer(page).find(node => node.textContent === label);
   if (!target) throw new Error(`菜单里没有「${label}」`);
   target.dispatch('click');
 }

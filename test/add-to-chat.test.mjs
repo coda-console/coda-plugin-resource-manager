@@ -27,15 +27,15 @@ const b64 = text => Buffer.from(text).toString('base64');
 
 test('行菜单（Mac）：打开（文件夹写展开）、分隔线、添加到聊天、拷贝相对路径、拷贝绝对路径、分隔线、属性，顺序固定', async t => {
   const { page } = await start(t, { platform: 'mac' });
-  for (const [name, head, headShape] of [
-    ['a.txt', ['打开'], ['BUTTON']],
-    ['src', ['展开'], ['BUTTON']],
-    ['in.txt', ['打开'], ['BUTTON']],
+  for (const [name, head, into] of [
+    ['a.txt', '打开', []],
+    ['src', '展开', ['导入到这里…']], // 文件夹多单独一组
+    ['in.txt', '打开', []],
   ]) {
     rightClick(page, name);
-    assert.deepEqual(labels(page), [...head, '添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性'], name);
+    assert.deepEqual(labels(page), [head, ...into, '添加到聊天', '拷贝相对路径', '拷贝绝对路径', '属性'], name);
     const shape = page.menu.children.map(node => node.tagName);
-    assert.deepEqual(shape.slice(shape.indexOf('BUTTON')), [...headShape, 'HR', 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'], '打开区、分隔线、三项、分隔线、属性');
+    assert.deepEqual(shape.slice(shape.indexOf('BUTTON')), ['BUTTON', 'HR', ...into.flatMap(() => ['BUTTON', 'HR']), 'BUTTON', 'BUTTON', 'BUTTON', 'HR', 'BUTTON'], '打开区、（导入、）分隔线、三项、分隔线、属性');
   }
 });
 

@@ -16,9 +16,9 @@ async function start(t, options) {
 const items = page => page.menu.find(node => node.tagName === 'BUTTON');
 const item = (page, label) => items(page).find(node => node.textContent === label);
 const pointerClick = node => { node.dispatch('pointerdown', { pointerId: 1, isPrimary: true }); node.dispatch('pointerup'); node.dispatch('click'); };
-// ⋯ 菜单根层的项：刷新、显示隐藏文件、「显示」›；视图和排序在「显示」里（test/sort-ui.test.mjs）。
-const MORE_ITEMS = ['刷新', '显示隐藏文件', '显示'];
-const MORE_ROLES = ['menuitem', 'menuitemcheckbox', 'menuitem'];
+// ⋯ 菜单根层的项：刷新、导入文件…、显示隐藏文件、「显示」›；视图和排序在「显示」里（test/sort-ui.test.mjs）。
+const MORE_ITEMS = ['刷新', '导入文件…', '显示隐藏文件', '显示'];
+const MORE_ROLES = ['menuitem', 'menuitem', 'menuitemcheckbox', 'menuitem'];
 const names = page => rowsOf(page).filter(node => node.classList.contains('entry')).map(node => node.find(part => part.classList.contains('name'))[0].textContent);
 
 test('iPhone 那一行：返回（仅横屏）、搜索框、⋯；⋯ 是图标按钮，有可访问名称和菜单属性；看目录时顶上没有单独那一条', async t => {

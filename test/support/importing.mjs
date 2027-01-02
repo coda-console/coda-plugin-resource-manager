@@ -117,6 +117,7 @@ export async function importing(t, { hooks = {}, now, stallMs, timers } = {}) {
 
   return {
     base, root, state, outside, imports, view, placed, who, send, chunk, done, raw, upload, grant,
+    url: `http://127.0.0.1:${port}`,
     dir: join(root, 'dir'),
     // 状态目录里剩下的东西。
     left: () => listed(join(state, 'import')),

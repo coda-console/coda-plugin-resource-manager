@@ -207,8 +207,8 @@ const openMoreNow = () => evaluate(`[...document.querySelectorAll('[aria-label="
 const menuClosed = `document.getElementById('menu').hidden && document.getElementById('submenu').hidden`;
 // 页面发出的请求都有了回答。
 const settled = what => until(`window.__rpc.open.size === 0`, `${what}：页面发出的请求都有了回答`);
-// ⋯ 菜单的第一层：刷新、显示隐藏文件、「显示」；视图和排序在「显示」里（Mac 放得下时在侧面板 #submenu，放不下和 iPhone 是菜单里的下一层）。
-const ROOT_LABELS = ['刷新', '显示隐藏文件', '显示'];
+// ⋯ 菜单的第一层：刷新、导入文件…、显示隐藏文件、「显示」；视图和排序在「显示」里（Mac 放得下时在侧面板 #submenu，放不下和 iPhone 是菜单里的下一层）。
+const ROOT_LABELS = ['刷新', '导入文件…', '显示隐藏文件', '显示'];
 // 菜单里现在看得到的按钮里找 label 并点它（JS 的 click，同步）；返回找到没有。
 const clickItem = label => evaluate(`(() => { const item = [...document.querySelectorAll('#menu:not([hidden]) button, #submenu:not([hidden]) button')].find(x => x.textContent === ${JSON.stringify(label)}); item?.click(); return item !== undefined; })()`);
 // 在 ⋯ 菜单里选一项，等到它真正做完：菜单（两个面板）关闭，done 成立（选完之后该看到的样子），请求都有了回答。不靠固定睡眠。
@@ -396,10 +396,10 @@ try {
       && (await evaluate(`document.getElementById('bar').hidden && document.getElementById('bar').children.length === 0`)));
   }
 
-  // ⋯ 菜单：第一层是 刷新、显示隐藏文件、「显示」›；视图和排序在「显示」里。两端共用一份内容，宽度随内容，完整在页面内。
+  // ⋯ 菜单：第一层是 刷新、导入文件…、显示隐藏文件、「显示」›；视图和排序在「显示」里。两端共用一份内容，宽度随内容，完整在页面内。
   // Mac 放得下时「显示」在根面板左边的侧面板（#submenu）里弹出；放不下和 iPhone 一样，在 #menu 里切到下一层（顶上一行返回）。
   // 0.4.0 的菜单最小宽 150 点；iPhone 上 ⋯ 菜单本来就由「显示隐藏文件」撑到 158 点。
-  const ROOT_NAMES = ['刷新', '显示隐藏文件', '显示'], LAYER_NAMES = ['列表', '图标', '名称', '种类', '日期', '大小'], SORTS = ['名称', '种类', '日期', '大小'];
+  const ROOT_NAMES = ['刷新', '导入文件…', '显示隐藏文件', '显示'], LAYER_NAMES = ['列表', '图标', '名称', '种类', '日期', '大小'], SORTS = ['名称', '种类', '日期', '大小'];
   const OLD_WIDTH = { mac: 150, ios: 158 };
   const boxOf = id => `(() => { const m = document.getElementById('${id}'), r = m.getBoundingClientRect(), items = [...m.querySelectorAll('button')];
     const nameOf = x => [...x.children].find(c => !c.classList.contains('check') && !c.classList.contains('sub-arrow'));
@@ -410,11 +410,11 @@ try {
   const menuBox = boxOf('menu'), subBox = boxOf('submenu');
   const inSafe = (p, { sl = 0, sr = 0, sb = 0 } = {}) => p.left >= sl && p.right <= p.w - sr && p.top >= 0 && p.bottom <= p.h - sb + 0.5;
   const aligned = p => new Set(p.items.map(x => x.textLeft)).size === 1; // 有对勾位的项，文字都从同一处开始
-  // 第一层：三个项，上面没有别的行，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
-  const rootOk = (p, { hidden = false, ...safe } = {}) => p.shown && JSON.stringify(p.shape) === '["BUTTON","BUTTON","BUTTON"]' && JSON.stringify(p.items.map(x => x.name)) === JSON.stringify(ROOT_NAMES)
-    && p.items.map(x => x.role).join() === 'menuitem,menuitemcheckbox,menuitem' && JSON.stringify(p.items.map(x => x.checked)) === JSON.stringify([null, String(hidden), null])
-    && JSON.stringify(p.items.map(x => x.mark)) === JSON.stringify([false, hidden, false]) && JSON.stringify(p.items.map(x => x.arrow)) === '[false,false,true]'
-    && JSON.stringify(p.items.map(x => x.popup)) === '[null,null,"menu"]' && aligned(p) && inSafe(p, safe);
+  // 第一层：四个项，上面没有别的行，只有「显示」带箭头和 aria-haspopup；显示隐藏文件是开关，对勾跟着 hidden。
+  const rootOk = (p, { hidden = false, ...safe } = {}) => p.shown && JSON.stringify(p.shape) === '["BUTTON","BUTTON","BUTTON","BUTTON"]' && JSON.stringify(p.items.map(x => x.name)) === JSON.stringify(ROOT_NAMES)
+    && p.items.map(x => x.role).join() === 'menuitem,menuitem,menuitemcheckbox,menuitem' && JSON.stringify(p.items.map(x => x.checked)) === JSON.stringify([null, null, String(hidden), null])
+    && JSON.stringify(p.items.map(x => x.mark)) === JSON.stringify([false, false, hidden, false]) && JSON.stringify(p.items.map(x => x.arrow)) === '[false,false,false,true]'
+    && JSON.stringify(p.items.map(x => x.popup)) === '[null,null,null,"menu"]' && aligned(p) && inSafe(p, safe);
   // 「显示」这一层：小标题「视图」下面列表、图标，分隔线，小标题「排序」下面四项，单选，当前项有对勾。back：在 #menu 里切到下一层时顶上多一行返回和分隔线。
   const layerOk = (p, { view = 'list', sort = '名称', back = false, ...safe } = {}) => {
     const items = back ? p.items.slice(1) : p.items;
@@ -449,7 +449,7 @@ try {
     await openMore('ios');
     const menu = await evaluate(menuBox);
     const expanded = await evaluate(`document.querySelector('[aria-label="更多"]').getAttribute('aria-expanded')`);
-    check(`iPhone ${size} ${theme}：⋯ 菜单第一层 刷新、显示隐藏文件、「显示」›，项至少 44 点，文字对齐，完整在安全区内，宽 ${menu.width}（0.4.0 是 ${OLD_WIDTH.ios}）`,
+    check(`iPhone ${size} ${theme}：⋯ 菜单第一层 刷新、导入文件…、显示隐藏文件、「显示」›，项至少 44 点，文字对齐，完整在安全区内，宽 ${menu.width}（0.4.0 是 ${OLD_WIDTH.ios}）`,
       rootOk(menu, { sl, sr }) && menu.items.every(x => x.h >= 44) && expanded === 'true' && menu.width <= OLD_WIDTH.ios, JSON.stringify(menu));
     await openMore('ios'); // 没有 pointerdown 的再次激活，同键盘
     check(`iPhone ${size} ${theme}：再次激活 ⋯ 只关闭`, await evaluate(`document.getElementById('menu').hidden && document.querySelector('[aria-label="更多"]').getAttribute('aria-expanded') === 'false'`));

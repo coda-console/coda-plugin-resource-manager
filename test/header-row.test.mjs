@@ -34,7 +34,7 @@ for (const platform of ['mac', 'ios']) {
       openMore(page);
       assert.equal(page.menu.children[0].textContent, '刷新');
       assert.equal(page.menu.find(node => node.classList.contains('menu-path')).length, 0);
-      assert.deepEqual(items(page), ['刷新', '显示隐藏文件', '显示']);
+      assert.deepEqual(items(page), ['刷新', '导入文件…', '显示隐藏文件', '显示']);
       assert.equal(moreButton(page).getAttribute('aria-expanded'), 'true');
       moreButton(page).dispatch('keydown', { key: 'Escape' });
       assert.equal(visible(page.menu), false);
