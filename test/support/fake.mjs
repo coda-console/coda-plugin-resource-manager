@@ -1,4 +1,5 @@
 // 测试用的假 coda 和假 view：形状照插件宿主给的 coda 对象，query、call、watch 可控（不含已删除的 api）。
+import { mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,16 @@ export async function tempDir(t) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'resource-manager-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
+}
+
+// 假插件的状态目录：一个进程一个临时底目录，每个假 coda 用其中一个子目录（要写时模块自己建），进程退出时删掉。
+let stateBase = null, states = 0;
+function stateDir() {
+  if (!stateBase) {
+    stateBase = mkdtempSync(join(tmpdir(), 'resource-manager-state-'));
+    process.on('exit', () => rmSync(stateBase, { recursive: true, force: true }));
+  }
+  return join(stateBase, String(++states));
 }
 
 export function deferred() {
@@ -59,6 +70,7 @@ export function fakeCoda(threads = {}, { drafts = {}, onCall = null } = {}) {
   const fake = {
     threads, drafts, onCall, queries, calls, views, services, disposed: 0,
     coda: {
+      plugin: { id: 'resource-manager', state: stateDir() },
       views: { register: (id, provider) => views.set(id, provider) },
       services: { register: async (name, handler) => { services.set(name, handler); } }, // 流式服务；测旧宿主时 delete fake.coda.services
       async query(resource, name, input) {

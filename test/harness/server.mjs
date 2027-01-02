@@ -10,7 +10,9 @@
 // 地址加 ?back=0 模拟没有 coda.back 的旧客户端。写输入框的草稿存在内存里（每个会话一份，不碰任何真实会话）。
 // 控制页可切深浅色、切会话、触发一轮结束、重新载入页面。不是产品代码，不随插件使用。
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activate } from '../../main.mjs';
@@ -29,7 +31,12 @@ const threads = {
 const watchers = new Set(), views = new Set(), providers = new Map();
 const drafts = { A: { text: '' }, B: { text: '' }, W: { text: '' } };
 const services = new Map(); // 流式服务：模块登记的 handler，下面的 /service/<名字>/… 转给它
+// 插件的状态目录（导入的半截文件放这里），退出时删掉。
+const state = await mkdtemp(join(tmpdir(), 'resource-manager-harness-'));
+process.on('exit', () => rmSync(state, { recursive: true, force: true }));
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit());
 activate({
+  plugin: { id: 'resource-manager', state },
   views: { register: (id, provider) => providers.set(id, provider) },
   services: { register: (name, handler) => { services.set(name, handler); return { dispose: () => services.delete(name) }; } },
   query: async (resource, name) => {
@@ -162,7 +169,7 @@ const server = createServer(async (req, res) => {
     const handler = services.get(name);
     if (!handler) return send(404, '');
     req.url = `/${rest.join('/')}${url.search}`;
-    return handler(req, res);
+    return handler(req, res, { local: true }); // 第三个参数同宿主：说明是谁在请求
   }
   if (url.pathname === '/shim.js') return send(200, shim, 'text/javascript');
   if (url.pathname.startsWith('/view/')) {

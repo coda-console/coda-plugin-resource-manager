@@ -44,7 +44,7 @@ test('登记服务；media 回答口令、大小、修改时间；同一视图�
   const root = await repo(t);
   const fake = fakeCoda({ A: checkoutOf(root) });
   const first = await started(fake, 'A');
-  assert.deepEqual([...fake.services.keys()], ['media']);
+  assert.deepEqual([...fake.services.keys()], ['media', 'import']);
   const one = await media(first, 1, 'a.mp3');
   assert.equal(one.type, 'media_granted');
   assert.deepEqual([one.size, Number.isInteger(one.mtimeMs)], [7, true]);

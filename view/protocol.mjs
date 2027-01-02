@@ -17,20 +17,24 @@ export const DRAFT_LIMIT = 100_000;
 // 文件名搜索（设计见 docs/design/phase-3.md 第 18 节）：搜索词去掉首尾空白后的长度上限（UTF-16 单元）、结果条数上限。
 export const QUERY_MAX = 256;
 export const SEARCH_RESULTS = 500;
+// 导入文件（设计见 docs/design/phase-9.md）：单个文件的上限、一片的大小。
+export const IMPORT_LIMIT = 256 * 1024 * 1024;
+export const IMPORT_CHUNK = 1024 * 1024;
 
 export const Type = Object.freeze({
   HELLO: 'hello', REFRESH: 'refresh', LIST: 'list', READ: 'read', STAT: 'stat', DIR_SIZE: 'dir_size', ADD_TEXT: 'add_text',
-  SEARCH: 'search', MEDIA: 'media', ADDRESS: 'address',
+  SEARCH: 'search', MEDIA: 'media', ADDRESS: 'address', IMPORT: 'import', IMPORT_CANCEL: 'import_cancel',
   DIR_SIZE_CANCEL: 'dir_size_cancel', SEARCH_CANCEL: 'search_cancel', // 没有回答
   SESSION: 'session', ROOT: 'root', CHANGED: 'changed',
   LISTED: 'listed', CHUNK: 'chunk', STATTED: 'statted', SIZED: 'sized', ADDED: 'added', SEARCHED: 'searched', MEDIA_GRANTED: 'media_granted', ADDRESSED: 'addressed',
+  IMPORT_GRANTED: 'import_granted', IMPORT_CANCELLED: 'import_cancelled',
 });
 
 // 请求 → 回答的类型。模块回答、页面分发都查这一张。
 export const ReplyOf = Object.freeze({
   [Type.LIST]: Type.LISTED, [Type.READ]: Type.CHUNK, [Type.STAT]: Type.STATTED,
   [Type.DIR_SIZE]: Type.SIZED, [Type.ADD_TEXT]: Type.ADDED, [Type.SEARCH]: Type.SEARCHED, [Type.MEDIA]: Type.MEDIA_GRANTED,
-  [Type.ADDRESS]: Type.ADDRESSED,
+  [Type.ADDRESS]: Type.ADDRESSED, [Type.IMPORT]: Type.IMPORT_GRANTED, [Type.IMPORT_CANCEL]: Type.IMPORT_CANCELLED,
 });
 export const isReply = type => Object.values(ReplyOf).includes(type);
 
@@ -41,6 +45,9 @@ export const ErrorCode = Object.freeze({
   NOT_DIR: 'not_dir', NOT_FILE: 'not_file', DENIED: 'denied', CURSOR_EXPIRED: 'cursor_expired',
   INVALID_OFFSET: 'invalid_offset', INVALID_SORT: 'invalid_sort', TOO_LARGE: 'too_large', IO: 'io_error',
   DRAFT_FAILED: 'draft_failed', DRAFT_TOO_LONG: 'draft_too_long', INVALID_QUERY: 'invalid_query',
+  // 导入（phase-9 第 4.2 节）；too_large、denied、no_root、io_error 用上面的。
+  GONE: 'gone', FORBIDDEN: 'forbidden', UNSUPPORTED: 'unsupported', INVALID: 'invalid', MISMATCH: 'mismatch',
+  TARGET_GONE: 'target_gone', NO_SPACE: 'no_space', EXISTS: 'exists',
 });
 
 // 目录排序：值是下面四种之一，缺省（请求不带 sort）是名称。方向由排序键决定，只在 lib/tree.mjs 里定义一处。
@@ -190,6 +197,8 @@ export function joinRelative(dir, rel) {
 // 流式服务里文件的地址：逐段编码相对路径，可选带 ?v= 版本参数。预览与 3D 模型共用这一处。
 export const encodeServicePath = path => String(path).split('/').map(encodeURIComponent).join('/');
 export const serviceUrl = (token, path, version = '') => `coda-view://service/media/${token}/${encodeServicePath(path)}${version ? `?v=${version}` : ''}`;
+// 导入服务的地址：params 是 { at: 字节 }（正文是一片）或 { done: 整份的 SHA-256 }（没有正文）。
+export const importUrl = (token, params) => `coda-view://service/import/${token}?${new URLSearchParams(params)}`;
 // 交给 coda.open 的文件自己的地址：模块回的绝对路径，同样逐段编码。
 export const fileUrl = path => `file://${encodeServicePath(path)}`;
 

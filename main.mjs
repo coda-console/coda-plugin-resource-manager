@@ -5,6 +5,7 @@ import { readChunk } from './lib/content.mjs';
 import { addText } from './lib/draft.mjs';
 import { dirSize, statPath } from './lib/info.mjs';
 import { createMedia } from './lib/media.mjs';
+import { SWEEP_MS, createImports, unavailable } from './lib/import.mjs';
 import { createSearcher } from './lib/search.mjs';
 import { resolveFile } from './lib/paths.mjs';
 import { NO_ROOT, queryRoot, sameRoot } from './lib/root.mjs';
@@ -22,12 +23,21 @@ const sessionOfFile = context => {
   return typeof session === 'string' && session !== '' ? session : null;
 };
 
-// options 只给测试用，运行时不传：makeListing 换成带假文件系统的读取状态；sizeLimits 调文件夹大小的项数、用时上限；searchLimits 调文件名搜索的条数、项数、用时、队列字节、回答字节上限。
-export function activate(coda, { makeListing = createListing, sizeLimits = {}, searchLimits = {} } = {}) {
+// options 只给测试用，运行时不传：makeListing 换成带假文件系统的读取状态；sizeLimits 调文件夹大小的项数、用时上限；searchLimits 调文件名搜索的条数、项数、用时、队列字节、回答字节上限；importFs 换导入用的文件系统调用。
+export function activate(coda, { makeListing = createListing, sizeLimits = {}, searchLimits = {}, importFs } = {}) {
   // 音视频和图片的本机流式服务，所有视图共用一个，口令按视图发。宿主没有这个接口（旧版本）或登记失败时 service.on 为假，页面退回分块读取。
   const media = createMedia(), service = { on: true };
   try { Promise.resolve(coda.services.register('media', media.handler)).catch(() => { service.on = false; }); } catch { service.on = false; }
-  const options = { makeListing, sizeLimits, searchLimits, media, service };
+  // 导入文件的服务（设计见 docs/design/phase-9.md）。没有状态目录、没有流式服务、登记失败都算不能导入。
+  const stateDir = coda.plugin?.state;
+  const imports = createImports({ stateDir, self: coda.plugin?.id, fs: importFs }), importing = { on: Boolean(stateDir) };
+  if (stateDir) {
+    try { Promise.resolve(coda.services.register('import', imports.handler)).catch(() => { importing.on = false; }); } catch { importing.on = false; }
+    // 启动时清一次，之后每小时一次；sweep 自己不抛错。
+    imports.sweep();
+    setInterval(() => imports.sweep(), SWEEP_MS).unref();
+  }
+  const options = { makeListing, sizeLimits, searchLimits, media, service, imports, importing };
   coda.views.register('files', { open: view => serve(coda, view, sessionOfTree, options) });
   coda.views.register('file', { open: view => serve(coda, view, sessionOfFile, options) });
   // 标签里的查看器页面只读 Coda 给的文件地址，用不到模块；但带模块的插件，没登记的视图打不开。
@@ -37,7 +47,7 @@ export function activate(coda, { makeListing = createListing, sizeLimits = {}, s
 const validRequestId = id => (typeof id === 'string' && id.length <= REQUEST_ID_MAX) || Number.isSafeInteger(id);
 const errorOf = error => (error?.protocol ? { code: error.code, message: error.message } : { code: ErrorCode.IO, message: '读取失败' });
 
-function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, media, service }) {
+function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, media, service, imports, importing }) {
   // 代次：每换一次会话加 1，所有异步出口回来后都要核对。
   const s = {
     session: sessionOf(view.context), generation: 1, root: NO_ROOT, sent: null,
@@ -55,8 +65,10 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
   const searcher = createSearcher(s.listing, searchLimits);
   // 媒体口令：这个视图第一次要放音视频或图片时发，映射到当时的根目录。
   let token = null;
-  // 换会话、根目录变化、视图关闭：读取状态丢弃，统计和搜索也停，媒体口令作废。
-  const resetReads = () => { s.listing.clear(); stopSizing(); searcher.clear(); media.revoke(token); token = null; };
+  // 导入：这个视图同时只有一份上传。放好以后丢掉进行中的目录读取，页面接着刷新时读到的是新的。
+  const uploads = imports.view({ onPlaced: () => s.listing.detach() });
+  // 换会话、根目录变化、视图关闭：读取状态丢弃，统计和搜索也停，媒体和导入的口令作废。
+  const resetReads = () => { s.listing.clear(); stopSizing(); searcher.clear(); media.revoke(token); token = null; uploads.revoke(); };
 
   function post(message) {
     if (s.closed) return;
@@ -72,7 +84,7 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
   const postSession = () => post({ type: Type.SESSION, generation: s.generation, session: s.session });
   function postRoot() {
     s.sent = s.root;
-    post({ type: Type.ROOT, generation: s.generation, state: s.root.state, path: s.root.path, project: s.root.project });
+    post({ type: Type.ROOT, generation: s.generation, state: s.root.state, path: s.root.path, project: s.root.project, ...(importing.on ? {} : { import: false }) });
   }
 
   // 重新查询根目录。结果和上次推给页面的不同才推送；查询失败保留上一次的。
@@ -84,6 +96,8 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
     if (stale(generation) || seq !== s.rootSeq) return;
     if (next) {
       if (next.path !== s.root.path) resetReads();
+      // 导入还看状态：离开 ready 就作废，路径没变也一样。
+      if (next.state !== RootState.READY) uploads.revoke();
       s.root = next;
     }
     syncPoll();
@@ -139,6 +153,11 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
       return { token, size: info.size, mtimeMs: info.mtimeMs }; // token 为 null：没有流式服务，页面退回分块读取
     },
     [Type.ADDRESS]: (message, { root }) => resolveFile(root, message.path, s.listing),
+    async [Type.IMPORT](message, { root }) {
+      if (!importing.on) throw unavailable();
+      return { token: await uploads.grant(root, message) };
+    },
+    async [Type.IMPORT_CANCEL](message) { return { placed: await uploads.cancel(message.token) }; },
     async [Type.ADD_TEXT](message, { generation }) {
       if (!s.session) throw fail(ErrorCode.NO_ROOT, '没有会话');
       return await addText(coda, s.session, message, { valid: () => !stale(generation), signal: s.abort.signal }) ? {} : null;
@@ -154,7 +173,8 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
     if (stale(generation) || !validRequestId(requestId)) return;
     const reply = ReplyOf[type];
     try {
-      if (s.root.state !== RootState.READY) throw fail(ErrorCode.NO_ROOT, '没有可浏览的工作目录');
+      // 取消导入不看根目录：换根时口令已经作废，回的应当是 gone。
+      if (s.root.state !== RootState.READY && type !== Type.IMPORT_CANCEL) throw fail(ErrorCode.NO_ROOT, '没有可浏览的工作目录');
       const root = s.root.path;
       // 读的途中根目录换了（同一会话从 A 换到 B），回答不能带 A 的内容。
       const valid = () => !stale(generation) && s.root.state === RootState.READY && s.root.path === root;
@@ -178,13 +198,13 @@ function serve(coda, view, sessionOf, { makeListing, sizeLimits, searchLimits, m
     if (!message || typeof message !== 'object') return;
     switch (message.type) {
       // 页面（重新）就绪：它什么都不知道，所以不管有没有变，下一次查询的结果都要推。
-      // 旧页面发的统计和搜索不再有人要：中止并清空槽（走树的读取排空屏障照常留着）。
-      case Type.HELLO: s.hello = true; s.sent = null; stopSizing(); searcher.clear(); postSession(); return refreshRoot();
+      // 旧页面发的统计和搜索不再有人要：中止并清空槽（走树的读取排空屏障照常留着）。它的上传也作废。
+      case Type.HELLO: s.hello = true; s.sent = null; stopSizing(); searcher.clear(); uploads.revoke(); postSession(); return refreshRoot();
       case Type.REFRESH:
         if (stale(message.generation)) return undefined;
         s.listing.detach();
         return refreshRoot();
-      case Type.LIST: case Type.READ: case Type.STAT: case Type.DIR_SIZE: case Type.ADD_TEXT: case Type.SEARCH: case Type.MEDIA: case Type.ADDRESS: return request(message);
+      case Type.LIST: case Type.READ: case Type.STAT: case Type.DIR_SIZE: case Type.ADD_TEXT: case Type.SEARCH: case Type.MEDIA: case Type.ADDRESS: case Type.IMPORT: case Type.IMPORT_CANCEL: return request(message);
       case Type.DIR_SIZE_CANCEL: return cancelSizing(message);
       case Type.SEARCH_CANCEL: return cancelSearch(message);
     }
