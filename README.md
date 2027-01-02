@@ -108,6 +108,7 @@ npx --yes github:coda-console/coda-plugins#<提交> . --manifest
 - [六期设计](docs/design/phase-6.md)：点文件一律交给 Coda，网页和图片进标签。
 - [七期设计](docs/design/phase-7.md)：文件的右键、长按菜单用 Coda 的。
 - [八期设计](docs/design/phase-8.md)：表头只留一行。
+- [九期设计](docs/design/phase-9.md)：从手上的设备导入文件。
 - [可选需求清单](docs/backlog.md)：之后可能做的需求。
 - [评审准则](.coda/review.md)。
 
